@@ -1,57 +1,57 @@
 from pathlib import Path
 
-PINE = Path(__file__).resolve().parents[1] / "pine" / "ASTRA_NIFTY_Option_Tester_v6.pine"
+PINE_1M = Path(__file__).resolve().parents[1] / "pine" / "ASTRA_NIFTY_Option_Tester_v6.pine"
+PINE_5M = Path(__file__).resolve().parents[1] / "pine" / "ASTRA_NIFTY_Option_Tester_5m_v6.pine"
 
 
-def test_pine_tester_is_v6_and_long_option_only():
-    source = PINE.read_text(encoding="utf-8")
-    assert source.startswith("//@version=6")
-    assert 'options = ["CE", "PE"]' in source
-    assert "strategy.long" in source
-    assert "strategy.short" not in source
-    assert 'strategy.entry("NIFTY_OPTION_BUY"' in source
-
-
-def test_pine_tester_uses_confirmed_5m_context_and_no_chain_fabrication():
-    source = PINE.read_text(encoding="utf-8")
-    assert "f_completed_five_minute_context" in source
-    assert "lookahead = barmerge.lookahead_on" in source
-    assert "close[1]" in source
-    assert "OI / IV / GREEKS" in source
-    assert "select paired chart" in source
-
-
-def test_pine_tester_uses_only_rsi_50_breakeven_and_rsi_60_exit():
-    for path in (PINE, PINE.with_name("ASTRA_NIFTY_Option_Tester_5m_v6.pine")):
+def test_both_pine_scripts_are_v6_long_option_buyers():
+    for path in (PINE_1M, PINE_5M):
         source = path.read_text(encoding="utf-8")
-        assert 'input.float(50.0, "Move stop to cost when option RSI reaches"' in source
-        assert 'input.float(60.0, "Exit when option RSI reaches"' in source
-        assert 'strategy.exit("OPTION_STOP"' in source
+        assert source.startswith("//@version=6")
+        assert 'options = ["CE", "PE"]' in source
+        assert "strategy.long" in source
+        assert "strategy.short" not in source
+        assert 'strategy.entry("NIFTY_OPTION_BUY"' in source
+
+
+def test_built_in_pine_strategy_uses_only_option_rsi_and_green_candle():
+    forbidden_calls = (
+        "ta.ema(", "ta.vwap(", "ta.macd(", "ta.dmi(", "ta.atr(",
+        "ta.sma(", "ta.highest(", "ta.lowest(",
+    )
+    for path in (PINE_1M, PINE_5M):
+        source = path.read_text(encoding="utf-8")
+        for call in forbidden_calls:
+            assert call not in source, f"{path.name} contains forbidden indicator/filter {call}"
+        assert "ta.rsi(close, 14)" in source
+        assert "previousOptionRsi <= 30.0 and optionRsi > 30.0" in source
+        assert "close > open" in source
+        assert "oppositeOptionRsi <= 60.0" in source
+        assert "strategy.position_size" in source
+
+
+def test_pine_exact_opposite_rsi_boundary_and_missing_data_are_handled():
+    for path in (PINE_1M, PINE_5M):
+        source = path.read_text(encoding="utf-8")
+        assert "oppositeRsiAvailable" in source
+        assert "oppositeOptionTime == time" in source
+        assert "oppositeOptionRsi <= 60.0" in source
+        assert "oppositeOptionRsi >" not in source or "oppositeOptionRsi > 60" not in source
+        assert "oppositeOptionRsi >= 60" not in source
+
+
+def test_full_position_rsi_50_breakeven_and_rsi_60_exit_no_targets():
+    forbidden = (
+        "target1Points", "target2Points", "trailStepPoints", "trailRunner",
+        "TARGET_1", "TARGET_2", "RUNNER_TRAIL", "firstExitQuantity",
+        "runnerQuantity", "firstTargetComplete",
+    )
+    for path in (PINE_1M, PINE_5M):
+        source = path.read_text(encoding="utf-8")
+        assert 'input.float(50.0, "Move stop to entry at option RSI"' in source
+        assert 'input.float(60.0, "Exit at option RSI"' in source
+        assert 'strategy.exit(' in source
         assert 'strategy.close("NIFTY_OPTION_BUY"' in source
-        assert "immediately = true" in source
-        for forbidden in ("target1Points", "target2Points", "trailStepPoints", "trailRunner",
-                          "TARGET_1", "TARGET_2", "RUNNER_TRAIL", "firstExitQuantity",
-                          "runnerQuantity", "firstTargetComplete"):
-            assert forbidden not in source
-        assert "strategy.short" not in source
-
-
-def test_five_minute_pine_variant_requires_five_minute_option_chart():
-    five_minute = PINE.with_name("ASTRA_NIFTY_Option_Tester_5m_v6.pine").read_text(encoding="utf-8")
-    assert five_minute.startswith("//@version=6")
-    assert 'request.security(niftySymbol, "5", f_five_minute_context()' in five_minute
-    assert "timeframe.multiplier == 5" in five_minute
-    assert "strategy.short" not in five_minute
-
-
-
-def test_both_pine_versions_use_rsi_30_entry_rsi_50_cost_and_rsi_60_exit():
-    for path in (PINE, PINE.with_name("ASTRA_NIFTY_Option_Tester_5m_v6.pine")):
-        source = path.read_text(encoding="utf-8")
-        assert "ta.crossover(optionRsi, 30)" in source
-        assert 'input.float(50.0, "Move stop to cost when option RSI reaches"' in source
-        assert 'input.float(60.0, "Exit when option RSI reaches"' in source
-        assert "if optionRsi >= optionRsiBreakeven" in source
-        assert "if optionRsi >= optionRsiExit" in source
-        assert "oppositeRsiVeto" in source
-        assert "strategy.short" not in source
+        assert "previousOptionRsi < exitRsi and optionRsi >= exitRsi" in source
+        for token in forbidden:
+            assert token not in source
