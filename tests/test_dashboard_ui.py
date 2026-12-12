@@ -53,6 +53,6 @@ def test_manual_testing_workspace_has_three_candle_and_rsi_charts():
         assert f'id="{element_id}"' in source
     assert "/api/testing/session?" in source
     assert "BUY SIGNAL" in source
-    assert "RSI 60 EXIT" in source
+    assert "full_exit_at_option_rsi" in source
     assert "Inspect CE one-minute candle table" in source
     assert "Inspect PE one-minute candle table" in source
