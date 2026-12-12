@@ -192,7 +192,7 @@ def test_single_contract_backtest_api_returns_rejection_journal_and_passes_risk_
     http, _ = client
     response = http.get(
         f"/api/backtest/contract?trade_date={DAY}&instrument_key=CE-25000&side=CE"
-        "&lots=3&stop_loss_pct=18&min_option_premium=140&breakeven_rsi=52&exit_rsi=62"
+        "&lots=3&stop_loss_pct=18&breakeven_rsi=52&exit_rsi=62"
     )
     assert response.status_code == 200
     assert response.json()["status"] == "NO_TRADE"
