@@ -157,6 +157,8 @@ const $ = id => document.getElementById(id);
 let availableDates = [];
 let pairs = [];
 let sessionData = null;
+let pairRequestSequence = 0;
+let sessionRequestSequence = 0;
 const chartConfigs = {
  spot:{main:"spotPriceChart",rsi:"spotRsiChart",hover:"spotHover",footer:"spotFooter",series:"spot",kind:"spot",mainLines:[["ema5","#63adff"],["ema20","#c3a2ff"],["vwap","#f3c56b"]],rsiLines:[["rsi","#45d6a0"],["rsi5m","#b6a2ff"]]},
  ce:{main:"cePriceChart",rsi:"ceRsiChart",hover:"ceHover",footer:"ceFooter",series:"ce",kind:"option",mainLines:[["ema9","#79b7ff"],["stop_price","#ff7886"]],rsiLines:[["rsi","#43d6a0"],["opposite_rsi","#ff9c70"]]},
@@ -169,6 +171,31 @@ function setStatus(message,kind=""){
 function showError(message){
  $("errorBox").textContent=message||"";
  $("errorBox").className="status error";
+}
+function resetWorkspace(){
+ sessionRequestSequence++;
+ sessionData=null;
+ for(const id of ["kpiDate","kpiPair","kpiSpotCount","kpiOptionCount","kpiCe","kpiPe",
+  "spotRsiValue","ceRsiValue","peRsiValue"])$(id).textContent="—";
+ for(const id of ["spotFooter","ceFooter","peFooter"])$(id).textContent="No data loaded";
+ for(const id of ["ceSubtitle","peSubtitle"])$(id).textContent="Selected strike and expiry";
+ $("spotSubtitle").textContent="Underlying direction and completed 5m context";
+ $("vwapSource").textContent="—";
+ $("ceSignalBadge").textContent="WAITING";$("peSignalBadge").textContent="WAITING";
+ $("ceCheckBadge").textContent="NO SIGNAL";$("peCheckBadge").textContent="NO SIGNAL";
+ $("ceCheckBadge").className="badge";$("peCheckBadge").className="badge";
+ $("ceChecks").textContent="Load a date and strike pair to calculate the checks.";
+ $("peChecks").textContent="Load a date and strike pair to calculate the checks.";
+ for(const id of ["spotTable","ceTable","peTable"])$(id).innerHTML="";
+ for(const key of ["spot","ce","pe"]){
+  chartState[key]={hoverIndex:null};
+  const config=chartConfigs[key];
+  const price=canvasContext($(config.main)),rsi=canvasContext($(config.rsi));
+  price.ctx.clearRect(0,0,price.width,price.height);
+  rsi.ctx.clearRect(0,0,rsi.width,rsi.height);
+  drawText(price.ctx,"Select a date and paired contracts, then load the charts.",price.width/2,price.height/2,"#91a4bf","12px Arial","center");
+  drawText(rsi.ctx,"RSI will appear after candles are loaded.",rsi.width/2,rsi.height/2,"#91a4bf","10px Arial","center");
+ }
 }
 async function api(url,options={}){
  const response=await fetch(url,options);
@@ -240,20 +267,31 @@ async function loadDates(){
  }catch(error){setStatus(error.message,"error");showError(error.message);}
 }
 async function loadPairs(){
+ const requestId=++pairRequestSequence;
+ const date=$("tradeDate").value;
+ pairs=[];resetWorkspace();
+ $("strikePair").disabled=true;$("loadCharts").disabled=true;
+ $("strikePair").innerHTML='<option>Loading actual CE/PE pairs…</option>';
+ showError("");
  try{
-  showError("");
-  const date=$("tradeDate").value;
-  $("strikePair").disabled=true;$("loadCharts").disabled=true;
   setStatus("Finding actual contracts for "+date+"…");
   const data=await api("/api/strikes?trade_date="+encodeURIComponent(date));
+  if(requestId!==pairRequestSequence||date!==$("tradeDate").value)return;
   pairs=data.contracts||[];
   populatePairs(date);
- }catch(error){setStatus(error.message,"error");showError(error.message);}
+ }catch(error){
+  if(requestId!==pairRequestSequence)return;
+  pairs=[];$("strikePair").disabled=true;$("loadCharts").disabled=true;
+  $("strikePair").innerHTML='<option>Contracts unavailable</option>';
+  setStatus(error.message,"error");showError(error.message);
+ }
 }
 async function loadSession(){
  const date=$("tradeDate").value;
  const pair=pairs[Number($("strikePair").value)];
  if(!pair||!pair.CE||!pair.PE){showError("Select a same-strike CE/PE pair.");return;}
+ resetWorkspace();
+ const requestId=++sessionRequestSequence;
  $("loadCharts").disabled=true;
  setStatus("Loading NIFTY, CE and PE one-minute candles and calculating RSI / script signals…");
  showError("");
@@ -264,12 +302,16 @@ async function loadSession(){
    pe_instrument_key:pair.PE.instrument_key
   });
   const result=await api("/api/testing/session?"+query.toString());
+  if(requestId!==sessionRequestSequence||date!==$("tradeDate").value)return;
   sessionData=result;
   renderSession(result);
   setStatus("Loaded "+number(result.summary.nifty_candles,0)+" NIFTY, "+number(result.summary.ce_candles,0)+" CE and "+number(result.summary.pe_candles,0)+" PE one-minute candles.","ok");
  }catch(error){
+  if(requestId!==sessionRequestSequence)return;
   setStatus(error.message,"error");showError(error.message);
- }finally{$("loadCharts").disabled=false;}
+ }finally{
+  if(requestId===sessionRequestSequence)$("loadCharts").disabled=false;
+ }
 }
 function canvasContext(canvas){
  const rect=canvas.getBoundingClientRect();
