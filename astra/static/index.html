@@ -31,7 +31,13 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="field"><label for="targetOne">First target (option points)</label><input id="targetOne" type="number" min="1" value="10"></div>
 <div class="field"><label for="targetTwo">Second target (option points)</label><input id="targetTwo" type="number" min="2" value="20"></div>
 <div class="field"><button id="rangeRun">RUN DATE-RANGE PAPER BACKTEST</button></div>
-<div id="rangeStatus" class="warning">Partitioned data index is required for a date-range scan.</div>
+<div id="rangeStatus" class="warning">Partitioned data index is required for a date-range scan.</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>ROLLING WALK-FORWARD RESEARCH</h2>
+<div class="field"><label for="wfTrainMonths">Training window (months)</label><input id="wfTrainMonths" type="number" min="1" max="12" value="3"></div>
+<div class="field"><label for="wfTestMonths">Out-of-sample test (months)</label><input id="wfTestMonths" type="number" min="1" max="6" value="1"></div>
+<div class="field"><label for="wfMinTrades">Minimum training trades</label><input id="wfMinTrades" type="number" min="1" max="100" value="5"></div>
+<div class="field"><button id="walkForwardRun">RUN WALK-FORWARD RESEARCH</button></div>
+<div class="warning">Uses earlier windows to select parameters. A fold with weak training evidence remains NO TRADE.</div>
 <div id="health" class="muted">Checking dataset…</div><div id="message" class="error"></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div class="muted">Contracts appear only when actual option candles exist on the selected date and match the contract manifest.</div></aside>
 <section class="content"><div class="statgrid"><div class="stat"><small>NIFTY SPOT</small><strong id="spotPrice">—</strong></div><div class="stat"><small>OPTION LTP</small><strong id="optionPrice">—</strong></div><div class="stat"><small>RSI CONTEXT</small><strong id="rsi">1m + completed 5m</strong></div><div class="stat"><small>MARKET REGIME</small><strong id="regime">—</strong></div></div>
@@ -46,7 +52,8 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="twocol"><div class="signal no" id="signal"><div class="muted">ASTRA FILTER RESULT</div><div class="state">NO TRADE</div><div id="reasons" class="muted">Choose a date and actual contract, then analyze.</div></div>
 <div class="panel"><h2>DATA COVERAGE</h2><div id="capabilities" class="muted">Loading capabilities…</div><div class="warning">Historical bid/ask, IV and Greeks are absent from provided candles. ASTRA marks them unavailable rather than fabricating them.</div></div></div>
 <div class="panel"><h2>SINGLE-CONTRACT PAPER REPLAY</h2><pre id="backtestResult" class="muted">No replay has been run.</pre></div>
-<div class="panel"><h2>DATE-RANGE BACKTEST · TRADE JOURNAL & MFE/MAE</h2><pre id="rangeResult" class="muted">No range backtest has been run.</pre></div></section></div>
+<div class="panel"><h2>DATE-RANGE BACKTEST · TRADE JOURNAL & MFE/MAE</h2><pre id="rangeResult" class="muted">No range backtest has been run.</pre></div>
+<div class="panel"><h2>WALK-FORWARD · UNSEEN TEST WINDOWS</h2><pre id="walkForwardResult" class="muted">No walk-forward research has been run.</pre></div></section></div>
 <div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
 <script>
 const el=id=>document.getElementById(id);let contracts=[];
@@ -84,6 +91,28 @@ el('signal').className='signal '+(s.action==='NO_TRADE'?'no':'yes');el('signal')
 el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'All filters passed.'}catch(e){error(e)}}
 async function backtest(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/backtest/contract?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value);el('backtestResult').textContent=JSON.stringify(d,null,2)}catch(e){error(e)}}
 
+async function runWalkForward(){
+ try{
+  const trainMonths=Number(el('wfTrainMonths').value);
+  const testMonths=Number(el('wfTestMonths').value);
+  if(trainMonths<1||testMonths<1)throw new Error('Training and test months must be positive.');
+  const params=new URLSearchParams({
+   start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
+   option_type:el('side').value,train_months:String(trainMonths),test_months:String(testMonths),
+   step_months:String(testMonths),strike_offset:el('strikeOffset').value,lots:el('lots').value,
+   minimum_training_trades:el('wfMinTrades').value
+  });
+  const result=await api('/api/research/walk-forward?'+params.toString());
+  el('walkForwardResult').textContent=JSON.stringify({
+   mode:result.mode,range:result.start_date+' → '+result.end_date,
+   folds:result.folds,testedFolds:result.tested_folds,noTradeFolds:result.no_trade_folds,
+   outOfSampleTrades:result.out_of_sample_trades,winRatePct:result.out_of_sample_win_rate_pct,
+   netPnL:result.out_of_sample_net_pnl,profitFactor:result.out_of_sample_profit_factor,
+   maxDrawdown:result.out_of_sample_max_drawdown,foldResults:result.fold_results,
+   limitations:result.limitations
+  },null,2);
+ }catch(e){el('walkForwardResult').textContent=e.message;error(e)}
+}
 async function runRange(){
  try{
   const params=new URLSearchParams({
@@ -106,5 +135,5 @@ async function runRange(){
   el('rangeResult').textContent=JSON.stringify(summary,null,2);
  }catch(e){el('rangeResult').textContent=e.message;error(e)}
 }
-el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);el('rangeRun').addEventListener('click',runRange);loadDates();
+el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);el('rangeRun').addEventListener('click',runRange);el('walkForwardRun').addEventListener('click',runWalkForward);loadDates();
 </script></body></html>
