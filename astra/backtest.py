@@ -309,6 +309,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
     rejection_counts = {
         "rsi_30_opposite_side_trap": 0,
         "opposite_side_rsi_veto": 0,
+        "opposite_side_data_unavailable": 0,
         "entry_premium_below_floor": 0,
         "no_complete_entry_confirmation": 0,
     }
@@ -357,20 +358,11 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
             missing_pair_rows = scan[scan["opposite_rsi_missing_signal"]]
             if not missing_pair_rows.empty:
                 rejection_counts["no_complete_entry_confirmation"] += int(len(missing_pair_rows))
+                rejection_counts["opposite_side_data_unavailable"] += int(len(missing_pair_rows))
                 event = missing_pair_rows.iloc[0]
                 rejected_scenarios.append({
                     "trade_date": day, "timestamp": str(event["timestamp"]), "side": option_type,
                     "strike": strike, "expiry": expiry, "reason_code": "OPPOSITE_SIDE_DATA_UNAVAILABLE",
-                    "reason": "Same-strike, same-expiry opposite CE/PE RSI is unavailable; entry blocked.",
-                })
-            missing_pair_rows = scan[scan["opposite_rsi_missing_signal"]]
-            if not missing_pair_rows.empty:
-                rejection_counts["opposite_side_data_unavailable"] += int(len(missing_pair_rows))
-                event = missing_pair_rows.iloc[0]
-                add_rejection({
-                    "trade_date": day, "timestamp": str(event["timestamp"]), "side": side,
-                    "strike": strike, "expiry": expiry,
-                    "reason_code": "OPPOSITE_SIDE_DATA_UNAVAILABLE",
                     "reason": "Same-strike, same-expiry opposite CE/PE RSI is unavailable; entry blocked.",
                 })
             trap_rows = scan[scan["rsi_30_reclaim_blocked"]]
@@ -535,15 +527,21 @@ def run_automatic_date_range_backtest(
         if not mapped_strikes:
             mapped_strikes = {float(atm) + offset * float(step) for offset in range(-10, 11)}
 
-        contracts_for_day = []
-        for side in sides:
+        # Fetch both sides so that even a CE-only or PE-only scan can validate
+        # the opposite option RSI at the same strike and exact mapped expiry.
+        all_mapped_contracts = []
+        for side in ("CE", "PE"):
             for item in catalog.available_contracts(day, side):
                 if _iso_date(item.get("expiry")) != expiry:
                     continue
                 strike = float(item["strike"])
                 if not any(abs(strike - mapped) < 0.01 for mapped in mapped_strikes):
                     continue
-                contracts_for_day.append(item)
+                all_mapped_contracts.append(item)
+        contracts_for_day = [
+            item for item in all_mapped_contracts
+            if str(item.get("option_type", "")).upper() in sides
+        ]
 
         if not contracts_for_day:
             skipped.append({"trade_date": day, "reason": "No actual option candles for mapped strikes and exact daily expiry."})
@@ -552,7 +550,7 @@ def run_automatic_date_range_backtest(
 
         by_pair = {
             (round(float(item["strike"]), 2), str(item.get("option_type", "")).upper()): item
-            for item in contracts_for_day
+            for item in all_mapped_contracts
         }
         day_candles = None
         if hasattr(catalog, "option_day_candles"):
@@ -601,6 +599,17 @@ def run_automatic_date_range_backtest(
                 continue
             if scan.empty:
                 continue
+
+            missing_pair_rows = scan[scan["opposite_rsi_missing_signal"]]
+            if not missing_pair_rows.empty:
+                rejection_counts["opposite_side_data_unavailable"] += int(len(missing_pair_rows))
+                event = missing_pair_rows.iloc[0]
+                add_rejection({
+                    "trade_date": day, "timestamp": str(event["timestamp"]), "side": side,
+                    "strike": strike, "expiry": expiry,
+                    "reason_code": "OPPOSITE_SIDE_DATA_UNAVAILABLE",
+                    "reason": "Same-strike, same-expiry opposite CE/PE RSI is unavailable; entry blocked.",
+                })
 
             trap_rows = scan[scan["rsi_30_reclaim_blocked"]]
             if not trap_rows.empty:
