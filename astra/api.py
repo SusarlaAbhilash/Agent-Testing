@@ -223,7 +223,6 @@ def contract_backtest(
     side: Literal["CE", "PE"] = Query(...),
     lots: int = Query(2, ge=1, le=10),
     stop_loss_pct: float = Query(20, gt=0, le=80),
-    min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
     exit_rsi: float = Query(60, gt=0, le=100),
@@ -253,7 +252,7 @@ def contract_backtest(
     try:
         scan = build_signal_frame(
             spot, option, side, opposite_option=opposite_option,
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            opposite_rsi_block=opposite_rsi_block,
         )
         trade = simulate_trade(
             scan, lots=lots, lot_size=int(lot_size), stop_loss_pct=stop_loss_pct,
@@ -264,8 +263,7 @@ def contract_backtest(
     if trade is None:
         rejected = collect_rejected_scenarios(
             scan, side=side, strike=float(contract["strike"]), expiry=str(contract["expiry"]),
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
-            max_samples=50,
+            opposite_rsi_block=opposite_rsi_block, max_samples=50,
         )
         return {
             "status": "NO_TRADE", "trade_date": trade_date.isoformat(), "instrument_key": instrument_key,
@@ -302,7 +300,7 @@ def range_backtest(
             strike_offset=strike_offset, lots=lots, stop_loss_pct=stop_loss_pct,
             slippage_points_per_side=slippage_points_per_side,
             charges_per_lot_round_trip=charges_per_lot_round_trip,
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            opposite_rsi_block=opposite_rsi_block,
             breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
         )
     except ValueError as exc:
