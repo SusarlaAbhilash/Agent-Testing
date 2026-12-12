@@ -1,86 +1,90 @@
 from __future__ import annotations
+
 import numpy as np
 import pandas as pd
 
-def ema(series: pd.Series, period: int) -> pd.Series:
-    return series.astype(float).ewm(span=period, adjust=False, min_periods=period).mean()
+
+def _wilder_rma(values: pd.Series, period: int) -> pd.Series:
+    """Wilder RMA seeded with the SMA of the first *period* non-null values."""
+    if period < 1:
+        raise ValueError("period must be at least 1")
+    source = pd.to_numeric(values, errors="coerce").astype(float)
+    array = source.to_numpy(dtype=float)
+    result = np.full(len(array), np.nan, dtype=float)
+    valid = np.flatnonzero(np.isfinite(array))
+    if len(valid) < period:
+        return pd.Series(result, index=source.index, dtype=float)
+
+    seed_index = int(valid[period - 1])
+    average = float(np.mean(array[valid[:period]]))
+    result[seed_index] = average
+    for index in range(seed_index + 1, len(array)):
+        value = array[index]
+        if not np.isfinite(value):
+            continue
+        average = ((average * (period - 1)) + value) / period
+        result[index] = average
+    return pd.Series(result, index=source.index, dtype=float)
+
 
 def rsi(series: pd.Series, period: int = 14) -> pd.Series:
-    """Wilder RSI with explicit handling of flat and one-way markets."""
-    delta = series.astype(float).diff()
-    gain, loss = delta.clip(lower=0.0), -delta.clip(upper=0.0)
-    avg_gain = gain.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
-    avg_loss = loss.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
-    rs = avg_gain / avg_loss.replace(0, np.nan)
-    result = 100 - (100 / (1 + rs))
-    result = result.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
-    result = result.mask((avg_gain == 0) & (avg_loss > 0), 0.0)
-    return result.mask((avg_gain == 0) & (avg_loss == 0), 50.0)
+    """TradingView-compatible RSI using Wilder RMA and SMA initialization."""
+    close = pd.to_numeric(series, errors="coerce").astype(float)
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = -delta.clip(upper=0.0)
 
-def session_vwap(frame: pd.DataFrame) -> pd.Series:
-    typical = (frame["high"].astype(float) + frame["low"].astype(float) + frame["close"].astype(float)) / 3
-    volume = frame["volume"].fillna(0).astype(float)
-    cumulative = volume.cumsum()
-    return (typical * volume).cumsum() / cumulative.replace(0, np.nan)
+    average_gain = _wilder_rma(gain, period)
+    average_loss = _wilder_rma(loss, period)
+    relative_strength = average_gain / average_loss.replace(0.0, np.nan)
+    result = 100.0 - (100.0 / (1.0 + relative_strength))
+    result = result.mask((average_loss == 0.0) & (average_gain > 0.0), 100.0)
+    result = result.mask((average_gain == 0.0) & (average_loss > 0.0), 0.0)
+    result = result.mask((average_gain == 0.0) & (average_loss == 0.0), 50.0)
+    return result.astype(float)
 
-def average_true_range(frame: pd.DataFrame, period: int = 14) -> pd.Series:
-    previous = frame["close"].shift(1)
-    tr = pd.concat([frame["high"] - frame["low"], (frame["high"] - previous).abs(),
-                    (frame["low"] - previous).abs()], axis=1).max(axis=1)
-    return tr.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
-
-def adx(frame: pd.DataFrame, period: int = 14) -> pd.Series:
-    high, low = frame["high"].astype(float), frame["low"].astype(float)
-    up, down = high.diff(), -low.diff()
-    plus = up.where((up > down) & (up > 0), 0.0)
-    minus = down.where((down > up) & (down > 0), 0.0)
-    atr = average_true_range(frame, period).replace(0, np.nan)
-    plus_di = 100 * plus.ewm(alpha=1 / period, adjust=False, min_periods=period).mean() / atr
-    minus_di = 100 * minus.ewm(alpha=1 / period, adjust=False, min_periods=period).mean() / atr
-    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
-    return dx.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
 
 def add_spot_indicators(frame: pd.DataFrame) -> pd.DataFrame:
+    """Add only RSI to NIFTY spot candles; no EMA, VWAP, ADX or volatility filters."""
     out = frame.copy().sort_values("timestamp").reset_index(drop=True)
     for name in ("open", "high", "low", "close", "volume"):
+        if name not in out:
+            out[name] = np.nan
         out[name] = pd.to_numeric(out[name], errors="coerce")
-    out["ema_5"], out["ema_20"] = ema(out["close"], 5), ema(out["close"], 20)
     out["rsi_1m"] = rsi(out["close"], 14)
-    if "vwap_proxy" in out and pd.to_numeric(out["vwap_proxy"], errors="coerce").notna().any():
-        out["vwap"] = pd.to_numeric(out["vwap_proxy"], errors="coerce")
-    else:
-        out["vwap"] = session_vwap(out)
-    out["adx_1m"], out["atr_1m"] = adx(out, 14), average_true_range(out, 14)
     return out
 
+
 def add_option_indicators(frame: pd.DataFrame) -> pd.DataFrame:
+    """Add only RSI to an option contract's candles."""
     out = frame.copy().sort_values("timestamp").reset_index(drop=True)
     for name in ("open", "high", "low", "close", "volume", "oi"):
         if name not in out:
             out[name] = np.nan
         out[name] = pd.to_numeric(out[name], errors="coerce")
-    out["ema_9"] = ema(out["close"], 9)
     out["rsi_option"] = rsi(out["close"], 14)
-    out["volume_sma_20"] = out["volume"].rolling(20, min_periods=10).mean()
-    out["relative_volume"] = out["volume"] / out["volume_sma_20"].replace(0, np.nan)
-    out["oi_change"] = out["oi"].diff()
-    out["premium_change"] = out["close"].diff()
     return out
 
+
 def resample_spot_5m(frame: pd.DataFrame) -> pd.DataFrame:
+    """Create session-aligned five-minute NIFTY candles and calculate RSI from 5m closes."""
     data = frame.copy()
-    data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True).dt.tz_convert("Asia/Kolkata")
-    data = data.set_index("timestamp")
-    specs = {"open": ("open", "first"), "high": ("high", "max"), "low": ("low", "min"),
-             "close": ("close", "last"), "volume": ("volume", "sum")}
-    if "vwap_proxy" in data.columns:
-        specs["vwap_proxy"] = ("vwap_proxy", "last")
-    out = data.resample("5min", origin="start_day", offset="15min", label="left", closed="left").agg(**specs).dropna(subset=["close"]).reset_index()
-    out["ema_5"], out["ema_20"] = ema(out["close"], 5), ema(out["close"], 20)
+    data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True, errors="coerce").dt.tz_convert("Asia/Kolkata")
+    data = data.dropna(subset=["timestamp"]).set_index("timestamp").sort_index()
+    out = data.resample(
+        "5min", origin="start_day", offset="15min", label="left", closed="left"
+    ).agg(
+        open=("open", "first"),
+        high=("high", "max"),
+        low=("low", "min"),
+        close=("close", "last"),
+        volume=("volume", "sum"),
+        oi=("oi", "last") if "oi" in data.columns else ("close", "last"),
+    ).dropna(subset=["close"]).reset_index()
+    # A full five-minute bar requires all five one-minute candles.
+    counts = data["close"].resample(
+        "5min", origin="start_day", offset="15min", label="left", closed="left"
+    ).count().reindex(out["timestamp"]).fillna(0).astype(int)
+    out["is_complete"] = counts.eq(5).to_numpy()
     out["rsi_5m"] = rsi(out["close"], 14)
-    if "vwap_proxy" in out and pd.to_numeric(out["vwap_proxy"], errors="coerce").notna().any():
-        out["vwap"] = pd.to_numeric(out["vwap_proxy"], errors="coerce")
-    else:
-        out["vwap"] = session_vwap(out)
-    out["adx_5m"] = adx(out, 14)
     return out
