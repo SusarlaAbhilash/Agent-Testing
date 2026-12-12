@@ -12,11 +12,21 @@ from .indicators import add_option_indicators
 from .backtest import build_signal_frame, collect_rejected_scenarios, run_automatic_date_range_backtest, run_date_range_backtest, simulate_trade
 from .research import run_walk_forward
 from .manual_testing import build_manual_testing_session
+from .indexing import get_index_status, start_index_build
 
 app = FastAPI(title="ASTRA NIFTY Options Research", version="0.1.0",
               description="Historical NIFTY options analysis and paper backtesting. No live order routing.")
 app.mount("/static", StaticFiles(directory=str(config.REPOSITORY_ROOT / "astra" / "static")), name="static")
 catalog = DataCatalog()
+
+
+@app.on_event("startup")
+def _start_missing_option_index():
+    """Prepare the local Parquet cache automatically without blocking page rendering."""
+    if (config.OPTIONS_FILE.exists()
+            and not config.is_git_lfs_pointer(config.OPTIONS_FILE)
+            and not catalog.health()["options_parquet_indexed"]):
+        start_index_build()
 
 
 def _require_option_index():
@@ -38,6 +48,7 @@ def manual_testing_page():
 @app.get("/api/health")
 def health():
     result = catalog.health()
+    result["option_index"] = get_index_status()
     result["status"] = "ok" if result["spot_file"] and result["options_file"] and not result["options_lfs_pointer"] and result["manifest_file"] else "needs_data"
     if result["spot_file"]:
         ds = catalog.dates()
@@ -45,6 +56,16 @@ def health():
     else:
         result["spot_dates"] = 0
     return result
+
+@app.get("/api/index/status")
+def option_index_status():
+    return get_index_status()
+
+
+@app.post("/api/index/build")
+def build_option_index():
+    return start_index_build()
+
 
 @app.get("/api/dates")
 def dates():
