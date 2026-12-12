@@ -87,18 +87,28 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
                    trail_step_points: float = 5.0, trail_after_second_target: bool = True,
                    slippage_points_per_side: float = 0.0,
                    charges_per_lot_round_trip: float = 0.0) -> dict | None:
-    """Two-stage options-buy trade simulation with stop-first OHLC ambiguity handling."""
+    """Two-stage options-buy simulation with next-bar entry and stop-first OHLC handling."""
     if frame.empty or not frame["buy_signal"].any():
         return None
     if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
         raise ValueError("lots, lot_size and stop_loss_pct must be positive")
     if first_target_points <= 0 or second_target_points <= first_target_points or trail_step_points <= 0:
         raise ValueError("Invalid target or trailing-step parameters")
+    if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0:
+        raise ValueError("Slippage and charges cannot be negative")
 
-    entry_idx = int(frame.index[frame["buy_signal"]][0])
+    signal_idx = int(frame.index[frame["buy_signal"]][0])
+    entry_idx = signal_idx + 1  # Signal uses a completed candle; fill at the next bar open.
+    if entry_idx >= len(frame):
+        return None
     entry_row = frame.loc[entry_idx]
-    entry = float(entry_row["option_close"]) + slippage_points_per_side
-    stop, target1, target2 = entry * (1 - stop_loss_pct / 100), entry + first_target_points, entry + second_target_points
+    open_field = "option_open" if "option_open" in frame.columns else "option_close"
+    entry = float(entry_row[open_field]) + slippage_points_per_side
+    if not np.isfinite(entry) or entry <= 0:
+        return None
+
+    stop = entry * (1 - stop_loss_pct / 100)
+    target1, target2 = entry + first_target_points, entry + second_target_points
     remaining, closed = lots, 0
     points_lots = 0.0
     fills = []
@@ -107,10 +117,13 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
     exit_idx = len(frame) - 1
     final_reason = "SESSION_END"
 
-    for idx in range(entry_idx + 1, len(frame)):
+    for idx in range(entry_idx, len(frame)):
         row = frame.loc[idx]
-        high, low, close = float(row["option_high"]), float(row["option_low"]), float(row["option_close"])
-        # If the same 1m candle touches stop and target, assume stop first.
+        high = float(row["option_high"])
+        low = float(row["option_low"])
+        close = float(row["option_close"])
+
+        # A stop that was active before this candle has priority over same-candle targets.
         if remaining and low <= stop:
             fill = stop - slippage_points_per_side
             points_lots += (fill - entry) * remaining
@@ -144,6 +157,7 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
                 break
             trailing_active = True
             extension_steps = max(0, floor((high - target2) / trail_step_points))
+            # New stop ratchets become active from the next bar because intrabar order is unknown.
             stop = max(stop, target2 - trail_step_points + extension_steps * trail_step_points)
 
         if remaining and pd.notna(row.get("option_rsi")) and float(row["option_rsi"]) >= 65:
@@ -169,16 +183,25 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
     charges = lots * charges_per_lot_round_trip
     return {
         "side": str(entry_row.get("side", "UNKNOWN")),
-        "entry_time": str(entry_row["timestamp"]), "entry_price": round(entry, 4),
-        "exit_time": str(frame.loc[exit_idx, "timestamp"]), "exit_reason": final_reason,
-        "exit_fills": fills, "lots": lots, "lot_size": lot_size, "quantity": lots * lot_size,
-        "mfe_points": round(mfe, 4), "mae_points": round(mae, 4),
-        "mfe_pct": round(mfe / entry * 100, 4), "mae_pct": round(mae / entry * 100, 4),
-        "gross_pnl": round(gross, 2), "charges": round(charges, 2),
-        "net_pnl": round(gross - charges, 2), "closed_lots": closed,
+        "signal_time": str(frame.loc[signal_idx, "timestamp"]),
+        "entry_time": str(entry_row["timestamp"]),
+        "entry_price": round(entry, 4),
+        "exit_time": str(frame.loc[exit_idx, "timestamp"]),
+        "exit_reason": final_reason,
+        "exit_fills": fills,
+        "lots": lots,
+        "lot_size": lot_size,
+        "quantity": lots * lot_size,
+        "mfe_points": round(mfe, 4),
+        "mae_points": round(mae, 4),
+        "mfe_pct": round(mfe / entry * 100, 4),
+        "mae_pct": round(mae / entry * 100, 4),
+        "gross_pnl": round(gross, 2),
+        "charges": round(charges, 2),
+        "net_pnl": round(gross - charges, 2),
+        "closed_lots": closed,
         "trailing_activated": trailing_active,
     }
-
 
 def _iso_date(value) -> str | None:
     parsed = pd.to_datetime(value, errors="coerce")
