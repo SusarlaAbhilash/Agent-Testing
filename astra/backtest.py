@@ -339,7 +339,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "rsi_30_opposite_side_trap": 0,
         "opposite_side_rsi_veto": 0,
         "opposite_side_data_unavailable": 0,
-        "entry_premium_below_floor": 0,
+        "red_or_doji_rsi30_cross": 0,
         "no_complete_entry_confirmation": 0,
     }
 
@@ -416,8 +416,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         trade = simulate_trade(scan, lots=lots, lot_size=lot_size, stop_loss_pct=stop_loss_pct,
                                slippage_points_per_side=slippage_points_per_side,
                                charges_per_lot_round_trip=charges_per_lot_round_trip,
-                               breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
-                               min_entry_premium=min_option_premium)
+                               breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi)
         if trade is None:
             if not scan.empty and scan["buy_signal"].any():
                 signal_idx = int(scan.index[scan["buy_signal"]][0])
@@ -434,7 +433,10 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                     })
             if not scan.empty and not scan["buy_signal"].any():
                 rejection_counts["no_complete_entry_confirmation"] += 1
-            skipped.append({"trade_date": day, "reason": "No complete ASTRA entry signal or entry eligibility in selected contract session.",
+            if not scan.empty:
+                red_crosses = scan["option_rsi_30_reclaim"] & ~scan["green_candle"]
+                rejection_counts["red_or_doji_rsi30_cross"] += int(red_crosses.sum())
+            skipped.append({"trade_date": day, "reason": "No RSI-30 reclaim with a green candle and valid paired opposite-side RSI in the selected contract session.",
                             "strike": strike, "expiry": expiry})
             continue
         trade.update({"trade_date": day, "instrument_key": contract["instrument_key"],
@@ -690,21 +692,10 @@ def run_automatic_date_range_backtest(
 
             eligible_contracts += 1
             signal_idx = int(candidate_rows.index[0])
-            entry_idx = signal_idx + 1
-            if entry_idx >= len(scan):
+            if signal_idx >= len(scan) - 1:
                 add_rejection({"trade_date": day, "side": side, "strike": strike, "expiry": expiry,
-                               "reason_code": "NO_NEXT_CANDLE_FOR_ENTRY",
-                               "reason": "Signal occurred on the final option candle; next-open fill unavailable."})
-                continue
-            expected_entry = float(scan.loc[entry_idx, "option_open"])
-            if expected_entry < min_option_premium:
-                rejection_counts["entry_premium_below_floor"] += 1
-                add_rejection({
-                    "trade_date": day, "timestamp": str(scan.loc[entry_idx, "timestamp"]), "side": side,
-                    "strike": strike, "expiry": expiry, "option_premium": expected_entry,
-                    "minimum_option_premium": min_option_premium, "reason_code": "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                    "reason": f"Next-candle entry open ₹{expected_entry:.2f} is below ₹{min_option_premium:.2f}; order rejected.",
-                })
+                               "reason_code": "NO_POST_ENTRY_CANDLE",
+                               "reason": "Signal is on the final candle; no later candle exists to manage the position."})
                 continue
 
             trade = simulate_trade(
@@ -713,35 +704,27 @@ def run_automatic_date_range_backtest(
                 slippage_points_per_side=slippage_points_per_side,
                 charges_per_lot_round_trip=charges_per_lot_round_trip,
                 breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
-                min_entry_premium=min_option_premium,
             )
             if trade is None:
                 continue
-            relvol = float(scan.loc[signal_idx, "relative_volume"]) if pd.notna(scan.loc[signal_idx, "relative_volume"]) else 0.0
-            oi = float(scan.loc[signal_idx, "option_oi"]) if pd.notna(scan.loc[signal_idx, "option_oi"]) else 0.0
             trade.update({
                 "trade_date": day, "instrument_key": contract["instrument_key"],
                 "trading_symbol": contract["trading_symbol"], "strike": strike, "expiry": expiry,
                 "distance_from_atm": abs(strike - float(atm)),
-                "entry_relative_volume": relvol, "entry_oi": oi,
             })
             candidate_trades.append(trade)
 
-        # One trade per day: prefer strikes closest to ATM, then relative volume and OI.
-        candidate_trades.sort(key=lambda item: (
-            item["distance_from_atm"], -item["entry_relative_volume"], -item["entry_oi"]
-        ))
+        # One trade per day: choose the qualifying contract nearest to daily ATM.
+        candidate_trades.sort(key=lambda item: item["distance_from_atm"])
         if candidate_trades:
             chosen = candidate_trades[0]
             chosen.pop("distance_from_atm", None)
-            chosen.pop("entry_relative_volume", None)
-            chosen.pop("entry_oi", None)
             trades.append(chosen)
             for rejected in candidate_trades[1:]:
                 add_rejection({
                     "trade_date": day, "side": rejected["side"], "strike": rejected["strike"],
                     "expiry": rejected["expiry"], "reason_code": "ANOTHER_STRIKE_RANKED_HIGHER",
-                    "reason": "Another eligible strike ranked higher under the nearest-ATM, relative-volume and OI selection rule.",
+                    "reason": "Another eligible strike was closer to daily ATM; no relative-volume or OI ranking is applied.",
                 })
 
     net = sum(item["net_pnl"] for item in trades)
@@ -775,10 +758,10 @@ def run_automatic_date_range_backtest(
             "slippage_points_per_side": slippage_points_per_side,
             "charges_per_lot_round_trip": charges_per_lot_round_trip,
         },
-        "selection_rule": "Only mapped strikes with actual candles and exact daily expiry are scanned. At most one trade per day is selected: nearest to daily ATM, then highest relative volume, then highest OI.",
+        "selection_rule": "Only the requested mapped strike with actual candles and exact daily expiry is scanned. No EMA, VWAP, NIFTY trend, breakout, ADX, volume or OI filter is used.",
         "limitations": [
-            "The ₹130 threshold is applied to the selected option premium at the next-candle entry open; it is not the underlying NIFTY strike price.",
-            "A PE RSI-30 reclaim is rejected when the same-strike CE RSI is at/above 60; the symmetric CE/PE veto is also applied.",
+            "Entry is filled at the confirmed signal candle close, matching the built-in historical backtest specification."
+            "A PE RSI-30 reclaim is rejected when same-strike/same-expiry CE RSI is above 60; exactly 60 is allowed; the symmetric CE/PE rule is also applied.",
             "Historical bid/ask, IV and Greeks are unavailable in the supplied candle files.",
             "One-minute OHLC cannot identify intrabar event order; an existing protective stop is checked before the RSI-60 close exit.",
             "Only one selected trade per trading day is included in P&L; every collected rejection is separately journaled.",
