@@ -144,7 +144,6 @@ def analyze_latest(
         opposite_option_rsi=opposite_value,
         green_candle=bool(green_candle),
         option_rsi_30_reclaim=bool(reclaim),
-        option_rsi_30_touch=bool(pd.notna(current_rsi) and float(current_rsi) <= 30.0),
         opposite_rsi_veto=bool(opposite_veto),
         opposite_rsi_available=bool(opposite_available),
     )
