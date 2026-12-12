@@ -288,7 +288,6 @@ def range_backtest(
     stop_loss_pct: float = Query(20, gt=0, le=80),
     slippage_points_per_side: float = Query(0, ge=0, le=100),
     charges_per_lot_round_trip: float = Query(0, ge=0, le=100000),
-    min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
     exit_rsi: float = Query(60, gt=0, le=100),
@@ -326,7 +325,7 @@ def automatic_range_backtest(
         return run_automatic_date_range_backtest(
             catalog, start_date=start_date, end_date=end_date, option_type=option_type,
             lots=lots, stop_loss_pct=stop_loss_pct,
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            opposite_rsi_block=opposite_rsi_block,
             breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
             slippage_points_per_side=slippage_points_per_side,
             charges_per_lot_round_trip=charges_per_lot_round_trip,
