@@ -374,8 +374,10 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                             "strike": strike, "expiry": expiry})
             continue
         contract = matches[0]
-        spot = pd.DataFrame(catalog.spot_candles(day))
-        option = pd.DataFrame(catalog.option_candles(day, contract["instrument_key"]))
+        spot_reader = getattr(catalog, "spot_history_candles", catalog.spot_candles)
+        option_reader = getattr(catalog, "option_history_candles", catalog.option_candles)
+        spot = pd.DataFrame(spot_reader(day))
+        option = pd.DataFrame(option_reader(day, contract["instrument_key"]))
         opposite_type = "PE" if option_type == "CE" else "CE"
         opposite_contracts = catalog.available_contracts(day, opposite_type)
         opposite_contract = next((
@@ -385,13 +387,14 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
             and str(item.get("option_type", opposite_type)).upper() == opposite_type
         ), None)
         opposite_option = (
-            pd.DataFrame(catalog.option_candles(day, opposite_contract["instrument_key"]))
+            pd.DataFrame(option_reader(day, opposite_contract["instrument_key"]))
             if opposite_contract is not None else None
         )
         try:
             scan = build_signal_frame(
                 spot, option, option_type, opposite_option=opposite_option,
                 min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+                session_date=day,
             )
         except ValueError as exc:
             skipped.append({"trade_date": day, "reason": str(exc), "instrument_key": contract["instrument_key"]})
