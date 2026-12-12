@@ -12,7 +12,7 @@ from . import config
 from .data import DataCatalog
 
 
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 _STATUS: dict[str, Any] = {
     "state": "not_started",
     "ready": False,
