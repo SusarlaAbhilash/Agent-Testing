@@ -30,7 +30,7 @@ Open `http://127.0.0.1:8000` in your browser.
 
 ### Build a local options index
 
-The options CSV is large. Run `python scripts/build_option_index.py` once after `git lfs pull`. This creates a date-partitioned, compressed Parquet cache under `data/cache/options_parquet`. The contract selector, option charts and backtest endpoints require this cache to avoid repeatedly scanning the 586 MB CSV. The builder writes a completion manifest containing the source file size and modification fingerprint; ASTRA only trusts the cache when that manifest matches the current CSV. The cache is ignored by Git and stays on your machine. Remove `data/cache/options_parquet` to rebuild. Set `ASTRA_DATA_DIR` when the historical CSV files are stored outside the repository.
+The options CSV is large. On the first server start, ASTRA automatically builds a date-partitioned, compressed Parquet cache in the background under `data/cache/options_parquet`. Both dashboards show the indexing state and automatically unlock their contract selectors when the build finishes; no separate manual command is required. You can inspect progress and errors at `http://127.0.0.1:8000/api/index/status`. To trigger or retry a build, send `POST /api/index/build`. The builder writes a completion manifest containing the source file size and modification fingerprint; ASTRA only trusts the cache when that manifest matches the current CSV. Incomplete/stale caches are removed and rebuilt automatically. The cache is ignored by Git and stays on your machine. Remove `data/cache/options_parquet` to force a rebuild. Set `ASTRA_DATA_DIR` when the historical CSV files are stored outside the repository. You can still run `python scripts/build_option_index.py` manually when needed.
 
 ## Initial analysis filters
 
@@ -55,6 +55,7 @@ The dashboard period presets use available trading sessions: 1, 2, 3, 5 sessions
 ## API
 
 - `GET /api/health`
+- `GET /api/index/status` and `POST /api/index/build` (background options-index status and retry)
 - `GET /api/dates`
 - `GET /api/strikes?trade_date=YYYY-MM-DD&option_type=CE|PE`
 - `GET /api/candles/spot?trade_date=YYYY-MM-DD`
