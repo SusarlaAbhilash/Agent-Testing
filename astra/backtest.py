@@ -340,7 +340,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                             min_option_premium: float = 130.0,
                             opposite_rsi_block: float = 60.0,
                             breakeven_rsi: float = 50.0,
-                            exit_rsi: float = 60.0) -> dict
+                            exit_rsi: float = 60.0) -> dict:
     if start_date > end_date:
         raise ValueError("start_date must be on or before end_date")
     mapping = catalog.mapping.copy()
