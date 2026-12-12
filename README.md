@@ -57,6 +57,12 @@ NIFTY futures, stock options and equity instruments are not tradable through thi
 - `GET /api/backtest/contract?trade_date=...&instrument_key=...&side=CE|PE`
 - `GET /api/capabilities`
 
+## Dataset integrity audit
+
+After `git lfs pull`, run `python scripts/audit_dataset.py`. The script checks option row totals, instrument/date coverage, duplicate instrument-timestamp pairs, OHLC anomalies, unknown instrument keys and expected-vs-actual per-day contract coverage. It writes a JSON report under `data/cache/audits/` by default. The audit deliberately does not invent missing candles from weekday calendars or treat the run-summary JSON as raw-data proof.
+
+Regimes reported by the current filter are `BULLISH`, `BEARISH`, `SIDEWAYS`, `VOLATILITY_EXPANSION`, `TRANSITION`, and `WARMING_UP`. Metrics and filter reasons are returned alongside the signal.
+
 ## Tests
 
 Run `python -m compileall -q astra scripts` and `python -m pytest -q`.

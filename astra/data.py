@@ -79,7 +79,7 @@ class DataCatalog:
             cached = list(config.OPTIONS_PARQUET_DIR.rglob("*.parquet")) if config.OPTIONS_PARQUET_DIR.exists() else []
             if cached:
                 path = config.OPTIONS_PARQUET_GLOB.replace("'", "''")
-                self._conn.execute(f"CREATE VIEW option_source AS SELECT * FROM read_parquet('{path}')")
+                self._conn.execute(f"CREATE VIEW option_source AS SELECT * FROM read_parquet('{path}', hive_partitioning=true)")
             else:
                 path = str(config.OPTIONS_FILE).replace("'", "''")
                 self._conn.execute(f"CREATE VIEW option_source AS SELECT * FROM read_csv_auto('{path}', header=true, union_by_name=true)")
@@ -97,7 +97,7 @@ class DataCatalog:
                    "timestamp": ("timestamp", "datetime", "date_time", "ts"),
                    "open": ("open", "o"), "high": ("high", "h"), "low": ("low", "l"),
                    "close": ("close", "ltp", "c"), "volume": ("volume", "vol", "v"),
-                   "oi": ("oi", "open_interest", "openinterest")}
+                   "oi": ("oi", "open_interest", "openinterest"), "trade_date": ("trade_date",)}
         result = {}
         for target, variants in aliases.items():
             for name in variants:
@@ -110,9 +110,10 @@ class DataCatalog:
         if trade_date not in self.dates(): return []
         cols = self._columns()
         key, ts = self._ident(cols["instrument_key"]), self._ident(cols["timestamp"])
+        date_expr = self._ident(cols["trade_date"]) if "trade_date" in cols else f"SUBSTR(CAST({ts} AS VARCHAR),1,10)"
         sql = f"""SELECT CAST({key} AS VARCHAR) AS instrument_key, COUNT(*) AS candle_count,
                   MIN(CAST({ts} AS VARCHAR)) AS first_timestamp, MAX(CAST({ts} AS VARCHAR)) AS last_timestamp
-                  FROM option_source WHERE SUBSTR(CAST({ts} AS VARCHAR),1,10)=?
+                  FROM option_source WHERE CAST({date_expr} AS VARCHAR)=?
                   GROUP BY CAST({key} AS VARCHAR)"""
         actual = self._db().execute(sql, [trade_date]).fetchdf()
         if actual.empty: return []
@@ -149,7 +150,8 @@ class DataCatalog:
         select = [f"CAST({ts} AS VARCHAR) AS timestamp"]
         for name in ("open", "high", "low", "close", "volume", "oi"):
             select.append(f"TRY_CAST({self._ident(cols[name])} AS DOUBLE) AS {name}" if name in cols else f"NULL::DOUBLE AS {name}")
-        sql = f"SELECT {', '.join(select)} FROM option_source WHERE CAST({key} AS VARCHAR)=? AND SUBSTR(CAST({ts} AS VARCHAR),1,10)=? ORDER BY {ts}"
+        date_expr = self._ident(cols["trade_date"]) if "trade_date" in cols else f"SUBSTR(CAST({ts} AS VARCHAR),1,10)"
+        sql = f"SELECT {', '.join(select)} FROM option_source WHERE CAST({key} AS VARCHAR)=? AND CAST({date_expr} AS VARCHAR)=? ORDER BY {ts}"
         frame = self._db().execute(sql, [instrument_key, trade_date]).fetchdf()
         return frame.astype(object).where(pd.notna(frame), None).to_dict("records")
 
