@@ -326,7 +326,6 @@ def automatic_range_backtest(
     option_type: Literal["CE", "PE", "BOTH"] = Query("BOTH"),
     lots: int = Query(2, ge=1, le=10),
     stop_loss_pct: float = Query(20, gt=0, le=80),
-    min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
     exit_rsi: float = Query(60, gt=0, le=100),
