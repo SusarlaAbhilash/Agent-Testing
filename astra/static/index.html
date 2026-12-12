@@ -114,7 +114,7 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="panel"><h2>WALK-FORWARD · UNSEEN TEST WINDOWS</h2><div id="walkForwardResult" class="result-empty">Run walk-forward research to compare training selections with later unseen test windows.</div></div></section></div>
 <div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
 <script>
-const el=id=>document.getElementById(id);let contracts=[];let availableDates=[];
+const el=id=>document.getElementById(id);let contracts=[];let availableDates=[];let selectionRequestSequence=0;
 async function api(url,options={}){const r=await fetch(url,options),d=await r.json();if(!r.ok)throw new Error(d.detail||d.error||("HTTP "+r.status));return d}
 function draw(id,rows,color){const svg=el(id);if(!rows||!rows.length){svg.innerHTML='<text x="450" y="140" text-anchor="middle" fill="#9aa9c3">No candles available</text>';return}
 const vals=rows.map(x=>Number(x.close)).filter(Number.isFinite);if(!vals.length)return;const min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;
@@ -344,6 +344,16 @@ function renderOiRankings(rows){
 function selected(){return contracts.find(x=>x.instrument_key===el('contract').value)}
 function error(e){el('message').textContent=e.message||String(e)}
 function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
+function clearSelectedDetails(){
+ clearCharts();
+ el('spotPrice').textContent='—';el('optionPrice').textContent='—';el('regime').textContent='—';
+ el('chainSummary').textContent='Choose a date and contract to load the as-of chain.';
+ el('pairSummary').textContent='—';
+ el('topCeOi').textContent='No CE OI ranking loaded.';el('topPeOi').textContent='No PE OI ranking loaded.';
+ el('signal').className='signal no';el('signal').querySelector('.state').textContent='NO TRADE';
+ el('reasons').textContent='Choose a date and actual contract, then analyze.';
+ el('backtestResult').textContent='Run a single-contract paper replay to see the trade summary and execution details.';
+}
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function waitForOptionIndex(){
  let state=await api('/api/index/status');
@@ -372,27 +382,74 @@ const ready=await api('/api/health');
 el('rangeStatus').textContent=ready.options_parquet_indexed?'Date-partitioned Parquet index detected. Range backtest is enabled.':'Historical option index is not ready.';
 el('health').textContent='Dataset: '+ready.status+' · '+ready.spot_dates+' spot dates · '+ready.dataset_first_date+' → '+ready.dataset_last_date+(ready.options_parquet_indexed?' · Parquet indexed':' · index unavailable');
 await loadContracts()}catch(e){error(e);el('health').textContent='Dataset not ready'}}
-async function loadContracts(){try{el('message').textContent='';const d=await api('/api/strikes?trade_date='+el('date').value+'&option_type='+el('side').value);contracts=d.contracts;el('contract').disabled=!contracts.length;
-el('contract').innerHTML=contracts.length?contracts.map(c=>'<option value="'+c.instrument_key+'">'+c.strike+' '+c.option_type+' · '+c.expiry+' · '+c.candle_count+' candles</option>').join(''):'<option>No actual contracts for this date/side</option>';if(contracts.length)await loadCharts();else clearCharts()}catch(e){error(e)}}
-async function loadCharts(){try{const c=selected();if(!c)return;const d=el('date').value,results=await Promise.all([api('/api/candles/spot?trade_date='+d),api('/api/candles/option?trade_date='+d+'&instrument_key='+encodeURIComponent(c.instrument_key))]);
-draw('spotChart',results[0].candles,'#83b6ff');draw('optionChart',results[1].candles,'#55d6a2');
-const spotLast=results[0].candles[results[0].candles.length-1];
-if(spotLast){
- const chain=await api('/api/chain/snapshot?trade_date='+d+'&timestamp='+encodeURIComponent(spotLast.timestamp)+'&expiry='+encodeURIComponent(c.expiry.slice(0,10)));
- const z=chain.summary||{};
- el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · ΔOI CE/PE '+(z.ce_oi_change??'n/a')+'/'+(z.pe_oi_change??'n/a')+' · CE/PE long-build '+(z.ce_long_buildup_contracts??0)+'/'+(z.pe_long_buildup_contracts??0)+' · stale >60s '+chain.stale_contracts_over_60s;
- el('topCeOi').innerHTML=renderOiRankings(z.top_ce_oi_strikes||[]);
- el('topPeOi').innerHTML=renderOiRankings(z.top_pe_oi_strikes||[]);
- const pair=chain.contracts.filter(x=>Math.abs(Number(x.strike)-Number(c.strike))<0.01);
- el('pairSummary').innerHTML=pair.length?'<div class="contract-pair">'+pair.map(x=>'<div class="pair-card"><small>'+esc(x.option_type)+' · '+esc(x.trading_symbol)+'</small><strong>'+esc(fmtMoney(x.close))+'</strong><div class="muted">OI '+esc(fmtNum(x.oi,0))+' · ΔOI '+esc(fmtNum(x.oi_change,0))+'</div><div class="muted">Volume '+esc(fmtNum(x.volume,0))+' · Age '+esc(fmtNum(x.age_seconds,0))+' sec</div></div>').join('')+'</div>':'<div class="table-empty">No actual CE/PE pair candles at the selected minute for this strike.</div>';
+async function loadContracts(){
+ const requestId=++selectionRequestSequence;
+ const tradeDate=el('date').value,side=el('side').value;
+ el('message').textContent='';
+ contracts=[];el('contract').disabled=true;el('contract').innerHTML='<option>Loading actual contracts…</option>';
+ clearSelectedDetails();
+ try{
+  const d=await api('/api/strikes?trade_date='+encodeURIComponent(tradeDate)+'&option_type='+encodeURIComponent(side));
+  if(requestId!==selectionRequestSequence||tradeDate!==el('date').value||side!==el('side').value)return;
+  contracts=d.contracts||[];
+  el('contract').disabled=!contracts.length;
+  el('contract').innerHTML=contracts.length
+   ?contracts.map(c=>'<option value="'+esc(c.instrument_key)+'">'+esc(c.strike)+' '+esc(c.option_type)+' · '+esc(c.expiry)+' · '+esc(c.candle_count)+' candles</option>').join('')
+   :'<option>No actual contracts for this date/side</option>';
+  if(contracts.length)await loadCharts(requestId);
+  else el('message').textContent='No actual option contracts with candles were found for this date and side.';
+ }catch(e){
+  if(requestId!==selectionRequestSequence)return;
+  contracts=[];el('contract').disabled=true;el('contract').innerHTML='<option>Contracts unavailable</option>';
+  clearSelectedDetails();error(e);
+ }
 }
-el('spotPrice').textContent=results[0].candles.length?Number(results[0].candles[results[0].candles.length-1].close).toFixed(2):'—';
-el('optionPrice').textContent=results[1].candles.length?Number(results[1].candles[results[1].candles.length-1].close).toFixed(2):'—'}catch(e){error(e)}}
+async function loadCharts(requestId=++selectionRequestSequence){
+ const current=requestId,c=selected(),tradeDate=el('date').value,side=el('side').value;
+ if(!c){clearSelectedDetails();return;}
+ try{
+  const results=await Promise.all([
+   api('/api/candles/spot?trade_date='+encodeURIComponent(tradeDate)),
+   api('/api/candles/option?trade_date='+encodeURIComponent(tradeDate)+'&instrument_key='+encodeURIComponent(c.instrument_key))
+  ]);
+  if(current!==selectionRequestSequence||tradeDate!==el('date').value||side!==el('side').value||selected()?.instrument_key!==c.instrument_key)return;
+  draw('spotChart',results[0].candles,'#83b6ff');draw('optionChart',results[1].candles,'#55d6a2');
+  const spotLast=results[0].candles[results[0].candles.length-1];
+  if(!spotLast)throw new Error('No NIFTY spot candles were returned for '+tradeDate+'.');
+  const chain=await api('/api/chain/snapshot?trade_date='+encodeURIComponent(tradeDate)+'&timestamp='+encodeURIComponent(spotLast.timestamp)+'&expiry='+encodeURIComponent(c.expiry.slice(0,10)));
+  if(current!==selectionRequestSequence||tradeDate!==el('date').value||selected()?.instrument_key!==c.instrument_key)return;
+  const z=chain.summary||{};
+  el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · ΔOI CE/PE '+(z.ce_oi_change??'n/a')+'/'+(z.pe_oi_change??'n/a')+' · CE/PE long-build '+(z.ce_long_buildup_contracts??0)+'/'+(z.pe_long_buildup_contracts??0)+' · stale >60s '+chain.stale_contracts_over_60s;
+  el('topCeOi').innerHTML=renderOiRankings(z.top_ce_oi_strikes||[]);
+  el('topPeOi').innerHTML=renderOiRankings(z.top_pe_oi_strikes||[]);
+  const pair=chain.contracts.filter(x=>Math.abs(Number(x.strike)-Number(c.strike))<0.01);
+  el('pairSummary').innerHTML=pair.length?'<div class="contract-pair">'+pair.map(x=>'<div class="pair-card"><small>'+esc(x.option_type)+' · '+esc(x.trading_symbol)+'</small><strong>'+esc(fmtMoney(x.close))+'</strong><div class="muted">OI '+esc(fmtNum(x.oi,0))+' · ΔOI '+esc(fmtNum(x.oi_change,0))+'</div><div class="muted">Volume '+esc(fmtNum(x.volume,0))+' · Age '+esc(fmtNum(x.age_seconds,0))+' sec</div></div>').join('')+'</div>':'<div class="table-empty">No actual CE/PE pair candles at the selected minute for this strike.</div>';
+  el('spotPrice').textContent=results[0].candles.length?Number(results[0].candles[results[0].candles.length-1].close).toFixed(2):'—';
+  el('optionPrice').textContent=results[1].candles.length?Number(results[1].candles[results[1].candles.length-1].close).toFixed(2):'—';
+ }catch(e){
+  if(current!==selectionRequestSequence)return;
+  clearSelectedDetails();error(e);
+ }
+}
 async function analyze(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/analyze?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value),s=d.signal;
 el('regime').textContent=s.regime;el('spotPrice').textContent=s.spot_price==null?'—':s.spot_price.toFixed(2);el('optionPrice').textContent=s.option_price==null?'—':s.option_price.toFixed(2);
 el('signal').className='signal '+(s.action==='NO_TRADE'?'no':'yes');el('signal').querySelector('.state').textContent=s.action.replace('_',' ');
 el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'All filters passed.'}catch(e){error(e)}}
-async function backtest(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');el('backtestResult').innerHTML='<div class="result-empty">Running single-contract replay…</div>';const d=await api('/api/backtest/contract?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value);el('backtestResult').innerHTML=renderSingleReplay(d)}catch(e){el('backtestResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}}
+async function backtest(){
+ try{
+  const c=selected();if(!c)throw new Error('No actual contract for this date/side.');
+  const params=new URLSearchParams({
+   trade_date:el('date').value,instrument_key:c.instrument_key,side:el('side').value,
+   lots:el('lots').value,stop_loss_pct:el('stopPct').value,
+   min_option_premium:el('minOptionPremium').value,
+   breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value,
+   opposite_rsi_block:'60'
+  });
+  el('backtestResult').innerHTML='<div class="result-empty">Running single-contract replay with the selected risk and RSI settings…</div>';
+  const d=await api('/api/backtest/contract?'+params.toString());
+  el('backtestResult').innerHTML=renderSingleReplay(d);
+ }catch(e){el('backtestResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}
+}
 
 async function runWalkForward(){
  try{
