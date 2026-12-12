@@ -264,7 +264,7 @@ def contract_backtest(
         )
         trade = simulate_trade(
             scan, lots=lots, lot_size=int(lot_size), stop_loss_pct=stop_loss_pct,
-            min_entry_premium=min_option_premium, breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
+            breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
