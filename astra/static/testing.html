@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASTRA · One-Minute Manual Testing</title>
+<style>
+:root{color-scheme:dark;--bg:#09111e;--panel:#101b2b;--panel2:#0c1726;--line:#263850;--text:#eaf2ff;--muted:#91a4bf;--blue:#79b7ff;--green:#43d6a0;--red:#ff7886;--amber:#f5c36a;--purple:#b6a2ff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(900px 450px at 18% -12%,#1b3356 0%,transparent 64%),var(--bg);color:var(--text);font:14px/1.5 Inter,Segoe UI,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 24px;border-bottom:1px solid var(--line);background:#091321ed;backdrop-filter:blur(12px)}
+.brand{font-weight:850;font-size:19px;letter-spacing:.14em}.brand span{color:var(--blue)}.sub{font-size:11px;color:var(--muted)}
+.nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.nav a{color:var(--blue);text-decoration:none;font-weight:650;padding:7px 10px;border:1px solid #334a68;border-radius:8px}.nav a:hover{background:#172a43}
+.mode{font-size:10px;letter-spacing:.07em;color:var(--green);border:1px solid #27624f;padding:6px 10px;border-radius:999px}
+main{max-width:1660px;margin:0 auto;padding:22px}
+.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;margin:5px 0 17px;flex-wrap:wrap}
+h1{font-size:25px;margin:0 0 4px;letter-spacing:-.02em}.hero p{margin:0;color:var(--muted);font-size:12px}
+.panel{background:linear-gradient(150deg,#142239,#101a2a);border:1px solid var(--line);border-radius:13px;padding:15px;min-width:0}
+.toolbar{display:grid;grid-template-columns:minmax(190px,1fr) minmax(290px,1.7fr) auto;align-items:end;gap:12px}
+.field label{display:block;color:var(--muted);font-size:11px;margin:0 0 6px}
+select,button{width:100%;font:inherit;color:var(--text);background:#0b1626;border:1px solid #354a67;border-radius:8px;padding:10px 11px;min-height:40px}
+button{background:#214b78;border-color:#3d75ae;font-weight:750;cursor:pointer;padding-left:18px;padding-right:18px}
+button:hover{background:#2b5d91}button:disabled{opacity:.55;cursor:wait}
+.help{color:var(--muted);font-size:11px;margin-top:10px}.status{font-size:12px;color:var(--amber);padding-top:7px;min-height:24px}.status.ok{color:var(--green)}.status.error{color:var(--red)}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:14px 0}
+.kpi{background:#0e1929;border:1px solid var(--line);border-radius:10px;padding:11px;min-width:0}
+.kpi small{display:block;color:var(--muted);font-size:9px;letter-spacing:.1em;text-transform:uppercase}
+.kpi strong{display:block;font-size:18px;line-height:1.25;margin-top:5px;overflow-wrap:anywhere}
+.kpi .ce{color:var(--green)}.kpi .pe{color:var(--red)}.kpi .blue{color:var(--blue)}
+.chart-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.chart-card{background:linear-gradient(155deg,#111f33,#0d1726);border:1px solid #2a3d58;border-radius:13px;padding:12px;min-width:0;overflow:hidden}
+.chart-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px}
+.chart-title{font-size:13px;font-weight:850;letter-spacing:.06em}.chart-subtitle{font-size:10px;color:var(--muted);margin-top:2px}
+.chart-tag{font-size:9px;border:1px solid #38506e;border-radius:999px;color:#bad0ea;padding:4px 7px;white-space:nowrap}
+.chart-canvas{display:block;width:100%;height:275px;background:#091321;border:1px solid #22334a;border-radius:8px;touch-action:pan-y}
+.rsi-head{display:flex;justify-content:space-between;gap:8px;color:#b8c9e0;font-size:10px;margin:9px 0 4px}
+.rsi-canvas{display:block;width:100%;height:112px;background:#091321;border:1px solid #22334a;border-radius:8px;touch-action:pan-y}
+.legend{display:flex;gap:9px;flex-wrap:wrap;margin:8px 0 3px;color:var(--muted);font-size:9px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:4px}
+.hover-line{min-height:38px;color:#b9c9df;font-size:10px;line-height:1.45;padding:7px 2px}
+.chart-footer{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid #24354b;margin-top:6px;padding-top:8px}
+.chart-footer span{font-size:10px;color:var(--muted)}
+.details{margin-top:10px;border-top:1px solid #24354b;padding-top:8px}
+.details summary{cursor:pointer;color:#b5c7df;font-size:10px;font-weight:700}
+.table-wrap{max-height:300px;overflow:auto;margin-top:8px;border:1px solid #2a3b53;border-radius:8px}
+table{width:100%;border-collapse:collapse;min-width:680px;font-size:10px}
+th{position:sticky;top:0;background:#192942;color:#b8c9df;text-align:right;padding:7px;white-space:nowrap}
+td{text-align:right;padding:6px 7px;border-top:1px solid #24354b;color:#d6e1f0;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+.buy-cell{color:var(--green);font-weight:800}.sell-cell{color:var(--red);font-weight:800}
+.section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:20px 0 10px;flex-wrap:wrap}
+.section-title h2{font-size:14px;margin:0;letter-spacing:.08em;text-transform:uppercase}
+.section-title span{font-size:10px;color:var(--muted)}
+.check-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.check-panel{background:#101b2b;border:1px solid var(--line);border-radius:12px;padding:14px}
+.check-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.check-head h3{font-size:13px;margin:0}
+.badge{font-size:10px;font-weight:800;border-radius:99px;padding:4px 8px;border:1px solid #4c5e75;color:#bbc8d8}
+.badge.pass{border-color:#286c55;background:#10291f;color:#6be0ac}.badge.block{border-color:#774451;background:#2a1720;color:#ff9aa5}
+.check-row{display:grid;grid-template-columns:16px minmax(130px,1fr) minmax(130px,1fr);gap:8px;border-top:1px solid #24354b;padding:7px 0;align-items:center;font-size:10px}
+.check-state{font-weight:900}.check-state.pass{color:var(--green)}.check-state.fail{color:var(--red)}
+.check-name{color:#dce7f5;font-weight:650}.check-detail{color:var(--muted);text-align:right}
+.rule-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.rule{background:#0c1726;border:1px solid #293b55;border-radius:8px;padding:9px}.rule small{display:block;color:var(--muted);font-size:9px}.rule strong{font-size:12px;display:block;margin-top:3px}
+.note{font-size:11px;color:var(--muted);line-height:1.6}
+.rules-disclaimer{border:1px solid #665433;background:#231e15;color:#f0ca84;border-radius:9px;padding:10px 12px;margin-top:12px;font-size:10px}
+.empty{padding:22px;text-align:center;color:var(--muted);border:1px dashed #344862;border-radius:10px;background:#0c1726}
+@media(max-width:1200px){.chart-grid{grid-template-columns:1fr}.chart-card{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,1fr);column-gap:12px}.chart-head,.chart-footer,.details,.legend,.hover-line{grid-column:1/-1}.chart-canvas{grid-column:1;grid-row:2 / span 3;height:285px}.rsi-head{grid-column:2;grid-row:2}.rsi-canvas{grid-column:2;grid-row:3;height:112px}.chart-card .hover-line{grid-row:4}}
+@media(max-width:850px){main{padding:12px}.toolbar{grid-template-columns:1fr 1fr}.toolbar .field:last-child{grid-column:1/-1}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.check-grid{grid-template-columns:1fr}.rule-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.chart-card{display:block}.chart-canvas{height:260px}.rsi-canvas{height:105px}}
+@media(max-width:520px){header{padding:11px 13px}.brand{font-size:16px}.sub{font-size:9px}.nav{gap:5px}.nav a{font-size:10px;padding:6px}.mode{display:none}.hero h1{font-size:21px}.toolbar{grid-template-columns:1fr}.toolbar .field:last-child{grid-column:auto}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi strong{font-size:16px}.check-row{grid-template-columns:16px 1fr}.check-detail{grid-column:2;text-align:left}}
+</style>
+</head>
+<body>
+<header>
+ <div><div class="brand">ASTRA<span> / NIFTY</span></div><div class="sub">One-minute manual strategy validation</div></div>
+ <nav class="nav"><a href="/">Back to main dashboard</a><span class="mode">HISTORICAL DATA · PAPER ONLY</span></nav>
+</header>
+<main>
+ <div class="hero">
+  <div><h1>Manual Testing · 1-Minute Charts</h1><p>Select a date and an available strike. Review NIFTY, CE and PE candles together with RSI, strategy checks and trade markers.</p></div>
+  <div class="chart-tag" id="datasetTag">Reading local historical dataset…</div>
+ </div>
+
+ <section class="panel">
+  <div class="toolbar">
+   <div class="field"><label for="tradeDate">Trading date · only dates present in spot data</label><select id="tradeDate"><option>Loading dates…</option></select></div>
+   <div class="field"><label for="strikePair">Available CE + PE pair · actual candles and exact expiry</label><select id="strikePair" disabled><option>Select a date first</option></select></div>
+   <div class="field"><button id="loadCharts" disabled>LOAD THREE CHARTS</button></div>
+  </div>
+  <div class="help">The strike list is built from actual one-minute option candles on the selected date. CE and PE are paired only when both sides have the same strike and exact expiry.</div>
+  <div class="status" id="status">Connecting to local ASTRA data…</div>
+ </section>
+
+ <div class="kpis" id="summaryKpis">
+  <div class="kpi"><small>Selected date</small><strong id="kpiDate">—</strong></div>
+  <div class="kpi"><small>Paired strike / expiry</small><strong id="kpiPair">—</strong></div>
+  <div class="kpi"><small>NIFTY 1m candles</small><strong id="kpiSpotCount">—</strong></div>
+  <div class="kpi"><small>CE / PE candles</small><strong id="kpiOptionCount">—</strong></div>
+  <div class="kpi"><small>CE signals / trades</small><strong id="kpiCe" class="ce">—</strong></div>
+  <div class="kpi"><small>PE signals / trades</small><strong id="kpiPe" class="pe">—</strong></div>
+ </div>
+
+ <div class="section-title"><h2>Three synchronized one-minute charts</h2><span>Hover a candle to inspect exact OHLC, volume, OI and indicator values.</span></div>
+ <section class="chart-grid" id="chartGrid">
+  <div class="chart-card" id="spotCard">
+   <div class="chart-head"><div><div class="chart-title">NIFTY SPOT · 1 MIN</div><div class="chart-subtitle" id="spotSubtitle">Underlying direction and completed 5m context</div></div><span class="chart-tag">INDEX</span></div>
+   <canvas class="chart-canvas" id="spotPriceChart"></canvas>
+   <div class="rsi-head"><span>RSI 14 · 1m and completed 5m</span><span id="spotRsiValue">—</span></div>
+   <canvas class="rsi-canvas" id="spotRsiChart"></canvas>
+   <div class="legend"><span><i class="dot" style="background:#63adff"></i>EMA 5</span><span><i class="dot" style="background:#c3a2ff"></i>EMA 20</span><span><i class="dot" style="background:#f3c56b"></i>VWAP</span><span><i class="dot" style="background:#45d6a0"></i>RSI 1m</span><span><i class="dot" style="background:#b6a2ff"></i>RSI 5m</span></div>
+   <div class="hover-line" id="spotHover">Hover over the candle chart to inspect a one-minute bar.</div>
+   <div class="chart-footer"><span id="spotFooter">No data loaded</span><span>NIFTY context</span></div>
+   <details class="details"><summary>Inspect NIFTY one-minute candle table</summary><div id="spotTable" class="table-wrap"></div></details>
+  </div>
+
+  <div class="chart-card" id="ceCard">
+   <div class="chart-head"><div><div class="chart-title">CALL OPTION · CE · 1 MIN</div><div class="chart-subtitle" id="ceSubtitle">Selected strike and expiry</div></div><span class="chart-tag">LONG ONLY</span></div>
+   <canvas class="chart-canvas" id="cePriceChart"></canvas>
+   <div class="rsi-head"><span>OPTION RSI 14 · paired PE RSI overlay</span><span id="ceRsiValue">—</span></div>
+   <canvas class="rsi-canvas" id="ceRsiChart"></canvas>
+   <div class="legend"><span><i class="dot" style="background:#43d6a0"></i>CE RSI</span><span><i class="dot" style="background:#ff9c70"></i>PE RSI</span><span><i class="dot" style="background:#79b7ff"></i>EMA 9</span><span><i class="dot" style="background:#ff7886"></i>Active stop</span><span><i class="dot" style="background:#43d6a0"></i>Entry / exit markers</span></div>
+   <div class="hover-line" id="ceHover">Hover over the candle chart to inspect a one-minute bar.</div>
+   <div class="chart-footer"><span id="ceFooter">No data loaded</span><span id="ceSignalBadge">WAITING</span></div>
+   <details class="details"><summary>Inspect CE one-minute candle table</summary><div id="ceTable" class="table-wrap"></div></details>
+  </div>
+
+  <div class="chart-card" id="peCard">
+   <div class="chart-head"><div><div class="chart-title">PUT OPTION · PE · 1 MIN</div><div class="chart-subtitle" id="peSubtitle">Selected strike and expiry</div></div><span class="chart-tag">LONG ONLY</span></div>
+   <canvas class="chart-canvas" id="pePriceChart"></canvas>
+   <div class="rsi-head"><span>OPTION RSI 14 · paired CE RSI overlay</span><span id="peRsiValue">—</span></div>
+   <canvas class="rsi-canvas" id="peRsiChart"></canvas>
+   <div class="legend"><span><i class="dot" style="background:#ff7886"></i>PE RSI</span><span><i class="dot" style="background:#79b7ff"></i>CE RSI</span><span><i class="dot" style="background:#79b7ff"></i>EMA 9</span><span><i class="dot" style="background:#ff9c70"></i>Active stop</span><span><i class="dot" style="background:#43d6a0"></i>Entry / exit markers</span></div>
+   <div class="hover-line" id="peHover">Hover over the candle chart to inspect a one-minute bar.</div>
+   <div class="chart-footer"><span id="peFooter">No data loaded</span><span id="peSignalBadge">WAITING</span></div>
+   <details class="details"><summary>Inspect PE one-minute candle table</summary><div id="peTable" class="table-wrap"></div></details>
+  </div>
+ </section>
+
+ <div class="section-title"><h2>One-minute strategy checklist</h2><span>Every filter is evaluated candle-by-candle; the latest candle's status is shown below.</span></div>
+ <section class="check-grid">
+  <div class="check-panel"><div class="check-head"><h3>CE entry conditions</h3><span class="badge" id="ceCheckBadge">NO SIGNAL</span></div><div id="ceChecks" class="note">Load a date and strike pair to calculate the checks.</div></div>
+  <div class="check-panel"><div class="check-head"><h3>PE entry conditions</h3><span class="badge" id="peCheckBadge">NO SIGNAL</span></div><div id="peChecks" class="note">Load a date and strike pair to calculate the checks.</div></div>
+ </section>
+
+ <div class="section-title"><h2>1-minute script defaults</h2><span>Read-only reference to ASTRA_NIFTY_Option_Tester_v6.pine</span></div>
+ <section class="panel">
+  <div class="rule-grid" id="ruleGrid"></div>
+  <div class="rules-disclaimer">Historical visualization only. Entry signal is marked on the confirmed signal candle; the BUY fill is marked on the next one-minute candle open. The full position exits at the active protective stop or when option RSI reaches 60. RSI 50 moves the full-position stop to entry for subsequent candles. This page does not place orders.</div>
+  <p class="note" style="margin:10px 0 0">VWAP source: <strong id="vwapSource">—</strong>. The spot index feed may not include usable volume; when it does not, the app uses the repository's futures-basis VWAP proxy and labels it above. That fallback is not identical to TradingView's native NIFTY VWAP.</p>
+ </section>
+ <div class="status" id="errorBox"></div>
+ <p class="note" style="text-align:center;margin:18px 0">ASTRA manual testing workspace · real historical candles only · no live data or order execution.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let availableDates = [];
+let pairs = [];
+let sessionData = null;
+const chartConfigs = {
+ spot:{main:"spotPriceChart",rsi:"spotRsiChart",hover:"spotHover",footer:"spotFooter",series:"spot",kind:"spot",mainLines:[["ema5","#63adff"],["ema20","#c3a2ff"],["vwap","#f3c56b"]],rsiLines:[["rsi","#45d6a0"],["rsi5m","#b6a2ff"]]},
+ ce:{main:"cePriceChart",rsi:"ceRsiChart",hover:"ceHover",footer:"ceFooter",series:"ce",kind:"option",mainLines:[["ema9","#79b7ff"],["stop_price","#ff7886"]],rsiLines:[["rsi","#43d6a0"],["opposite_rsi","#ff9c70"]]},
+ pe:{main:"pePriceChart",rsi:"peRsiChart",hover:"peHover",footer:"peFooter",series:"pe",kind:"option",mainLines:[["ema9","#79b7ff"],["stop_price","#ff9c70"]],rsiLines:[["rsi","#ff7886"],["opposite_rsi","#79b7ff"]]}
+};
+const chartState={};
+function setStatus(message,kind=""){
+ const node=$("status");node.textContent=message;node.className="status "+kind;
+}
+function showError(message){
+ $("errorBox").textContent=message||"";
+ $("errorBox").className="status error";
+}
+async function api(url){
+ const response=await fetch(url);
+ const body=await response.json();
+ if(!response.ok)throw new Error(body.detail||body.error||("HTTP "+response.status));
+ return body;
+}
+function escapeHtml(value){
+ return String(value===null||value===undefined?"—":value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+function number(value,digits=2){
+ if(value===null||value===undefined||!Number.isFinite(Number(value)))return "—";
+ return Number(value).toLocaleString("en-IN",{maximumFractionDigits:digits,minimumFractionDigits:digits});
+}
+function money(value){
+ if(value===null||value===undefined||!Number.isFinite(Number(value)))return "—";
+ const v=Number(value);return "₹"+(v<0?"−":"")+Math.abs(v).toLocaleString("en-IN",{maximumFractionDigits:2,minimumFractionDigits:2});
+}
+function pairKey(contract){return String(Number(contract.strike).toFixed(2))+"|"+String(contract.expiry).slice(0,10);}
+function populatePairs(date){
+ const byKey=new Map();
+ for(const contract of pairs){
+  const key=pairKey(contract);
+  if(!byKey.has(key))byKey.set(key,{strike:Number(contract.strike),expiry:String(contract.expiry).slice(0,10),CE:null,PE:null});
+  const pair=byKey.get(key);pair[contract.option_type]=contract;
+ }
+ const available=[...byKey.values()].filter(x=>x.CE&&x.PE).sort((a,b)=>a.strike-b.strike);
+ $("strikePair").innerHTML=available.length?available.map((p,i)=>
+  '<option value="'+i+'">'+number(p.strike,0)+' · Expiry '+escapeHtml(p.expiry)+' · CE + PE</option>'
+ ).join(""):'<option value="">No same-strike CE/PE pair with actual candles on this date</option>';
+ pairs=available;
+ $("strikePair").disabled=!available.length;
+ $("loadCharts").disabled=!available.length;
+ if(available.length){
+  $("strikePair").value=String(Math.floor(available.length/2));
+  setStatus(available.length+" actual same-strike CE/PE pairs found for "+date+". Select a pair and load the three charts.","ok");
+ }else{
+  setStatus("No paired CE and PE contracts with actual candles were found for this date.","error");
+ }
+}
+async function loadDates(){
+ try{
+  setStatus("Loading actual historical dates…");
+  const result=await api("/api/dates");
+  availableDates=result.dates||[];
+  if(!availableDates.length)throw new Error("No historical NIFTY spot dates were returned.");
+  $("tradeDate").innerHTML=availableDates.map(d=>'<option value="'+escapeHtml(d)+'">'+escapeHtml(d)+'</option>').join("");
+  $("tradeDate").value=availableDates[availableDates.length-1];
+  $("datasetTag").textContent=availableDates.length+" dates · "+availableDates[0]+" → "+availableDates[availableDates.length-1];
+  await loadPairs();
+ }catch(error){setStatus(error.message,"error");showError(error.message);}
+}
+async function loadPairs(){
+ try{
+  showError("");
+  const date=$("tradeDate").value;
+  $("strikePair").disabled=true;$("loadCharts").disabled=true;
+  setStatus("Finding actual contracts for "+date+"…");
+  const data=await api("/api/strikes?trade_date="+encodeURIComponent(date));
+  pairs=data.contracts||[];
+  populatePairs(date);
+ }catch(error){setStatus(error.message,"error");showError(error.message);}
+}
+async function loadSession(){
+ const date=$("tradeDate").value;
+ const pair=pairs[Number($("strikePair").value)];
+ if(!pair||!pair.CE||!pair.PE){showError("Select a same-strike CE/PE pair.");return;}
+ $("loadCharts").disabled=true;
+ setStatus("Loading NIFTY, CE and PE one-minute candles and calculating RSI / script signals…");
+ showError("");
+ try{
+  const query=new URLSearchParams({
+   trade_date:date,
+   ce_instrument_key:pair.CE.instrument_key,
+   pe_instrument_key:pair.PE.instrument_key
+  });
+  const result=await api("/api/testing/session?"+query.toString());
+  sessionData=result;
+  renderSession(result);
+  setStatus("Loaded "+number(result.summary.nifty_candles,0)+" NIFTY, "+number(result.summary.ce_candles,0)+" CE and "+number(result.summary.pe_candles,0)+" PE one-minute candles.","ok");
+ }catch(error){
+  setStatus(error.message,"error");showError(error.message);
+ }finally{$("loadCharts").disabled=false;}
+}
+function canvasContext(canvas){
+ const rect=canvas.getBoundingClientRect();
+ const ratio=window.devicePixelRatio||1;
+ const width=Math.max(300,rect.width),height=Math.max(80,rect.height);
+ canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+ const ctx=canvas.getContext("2d");ctx.setTransform(ratio,0,0,ratio,0,0);
+ return {ctx,width,height};
+}
+function drawText(ctx,text,x,y,color="#a9bad0",font="10px Arial",align="left"){
+ ctx.fillStyle=color;ctx.font=font;ctx.textAlign=align;ctx.fillText(text,x,y);
+}
+function linePath(ctx,values,xAt,yAt,color,width=1.3){
+ ctx.beginPath();let started=false;
+ values.forEach((value,i)=>{
+  if(value===null||value===undefined||!Number.isFinite(Number(value))){started=false;return;}
+  const x=xAt(i),y=yAt(Number(value));
+  if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);
+ });
+ ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+}
+function drawPriceChart(config,chart,hoverIndex=null){
+ const canvas=$(config.main),{ctx,width,height}=canvasContext(canvas);
+ ctx.clearRect(0,0,width,height);
+ const candles=chart.candles||[];
+ if(!candles.length){drawText(ctx,"No candles for this date / contract",width/2,height/2,"#91a4bf","12px Arial","center");return;}
+ const left=12,right=64,top=17,bottom=25,plotW=width-left-right,plotH=height-top-bottom;
+ const lows=candles.map(c=>Number(c.low)).filter(Number.isFinite),highs=candles.map(c=>Number(c.high)).filter(Number.isFinite);
+ if(!lows.length||!highs.length)return;
+ let min=Math.min(...lows),max=Math.max(...highs);const pad=(max-min||1)*.07;min-=pad;max+=pad;
+ const yAt=v=>top+(max-v)/(max-min)*plotH;
+ const slot=plotW/candles.length,candleW=Math.max(1,Math.min(7,slot*.65));
+ const xAt=i=>left+(i+.5)*slot;
+ ctx.strokeStyle="#20334b";ctx.lineWidth=1;
+ for(let n=0;n<=4;n++){
+  const y=top+n*plotH/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();
+  const val=max-(max-min)*n/4;drawText(ctx,number(val,2),width-right+5,y+3,"#91a4bf","9px Arial");
+ }
+ config.mainLines.forEach(([key,color])=>linePath(ctx,candles.map(c=>c[key]),xAt,yAt,color,1.4));
+ candles.forEach((c,i)=>{
+  const x=xAt(i),o=Number(c.open),h=Number(c.high),l=Number(c.low),cl=Number(c.close);
+  if(![o,h,l,cl].every(Number.isFinite))return;
+  const up=cl>=o,color=up?"#43d6a0":"#ff7886";
+  ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(x,yAt(h));ctx.lineTo(x,yAt(l));ctx.stroke();
+  const bodyTop=yAt(Math.max(o,cl)),bodyBottom=yAt(Math.min(o,cl));
+  ctx.fillRect(x-candleW/2,bodyTop,candleW,Math.max(1,bodyBottom-bodyTop));
+ });
+ if(config.kind==="option"){
+  const markers=chart.markers||[];
+  markers.forEach(marker=>{
+   const i=Number(marker.index);if(!Number.isInteger(i)||i<0||i>=candles.length)return;
+   const x=xAt(i),price=Number(marker.price);if(!Number.isFinite(price))return;
+   const y=yAt(price);
+   let color="#79b7ff",label="SIG",above=false;
+   if(marker.kind==="ENTRY"){color="#43d6a0";label="BUY";above=false;}
+   else if(marker.kind==="EXIT"){color="#ff7886";label="EXIT";above=true;}
+   else if(marker.kind==="OPEN"){color="#f5c36a";label="OPEN";above=true;}
+   ctx.fillStyle=color;ctx.strokeStyle="#07111e";ctx.lineWidth=1;
+   ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.stroke();
+   const textY=above?Math.max(12,y-12):Math.min(height-28,y+16);
+   ctx.font="bold 9px Arial";const tw=ctx.measureText(label).width+8;
+   ctx.fillStyle=color;ctx.fillRect(Math.max(left,Math.min(width-right-tw,x-tw/2)),textY-9,tw,12);
+   drawText(ctx,label,Math.max(left+tw/2,Math.min(width-right-tw/2,x)),textY,"#07111e","bold 8px Arial","center");
+  });
+ }
+ const times=[0,Math.floor((candles.length-1)*.25),Math.floor((candles.length-1)*.5),Math.floor((candles.length-1)*.75),candles.length-1];
+ times.forEach(i=>{if(i>=0&&candles[i])drawText(ctx,candles[i].time||"",xAt(i),height-7,"#91a4bf","9px Arial","center");});
+ if(hoverIndex!==null&&candles[hoverIndex]){
+  const x=xAt(hoverIndex);ctx.strokeStyle="#d9e6f5aa";ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+plotH);ctx.stroke();ctx.setLineDash([]);
+ }
+ chart._geometry={left,right,top,bottom,plotW,plotH,slot,xAt,min,max};
+}
+function drawRsiChart(config,chart,hoverIndex=null){
+ const canvas=$(config.rsi),{ctx,width,height}=canvasContext(canvas);
+ ctx.clearRect(0,0,width,height);
+ const candles=chart.candles||[];
+ if(!candles.length){drawText(ctx,"RSI unavailable",width/2,height/2,"#91a4bf","11px Arial","center");return;}
+ const left=12,right=35,top=8,bottom=16,plotW=width-left-right,plotH=height-top-bottom;
+ const yAt=v=>top+(100-v)/100*plotH,xAt=i=>left+(i+.5)*plotW/candles.length;
+ [30,50,60].forEach(level=>{
+  const y=yAt(level);ctx.strokeStyle=level===50?"#74869c":"#4a5e78";ctx.setLineDash(level===50?[]:[4,4]);ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.setLineDash([]);
+  drawText(ctx,String(level),width-right+4,y+3,"#91a4bf","9px Arial");
+ });
+ config.rsiLines.forEach(([key,color])=>linePath(ctx,candles.map(c=>c[key]),xAt,yAt,color,1.4));
+ if(hoverIndex!==null){const x=xAt(hoverIndex);ctx.strokeStyle="#d9e6f5aa";ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,top+plotH);ctx.stroke();ctx.setLineDash([]);}
+}
+function formatHover(c,kind){
+ if(!c)return "";
+ const bits=["<strong>"+escapeHtml(c.time)+"</strong>","O "+number(c.open),"H "+number(c.high),"L "+number(c.low),"C "+number(c.close)];
+ if(kind==="spot"){bits.push("RSI 1m "+number(c.rsi),"RSI 5m "+number(c.rsi5m),"EMA5 "+number(c.ema5),"EMA20 "+number(c.ema20),"VWAP "+number(c.vwap));}
+ else{bits.push("RSI "+number(c.rsi),"Opp RSI "+number(c.opposite_rsi),"EMA9 "+number(c.ema9),"RelVol "+number(c.relative_volume)+"x","OI "+number(c.oi,0),"Volume "+number(c.volume,0),"Stop "+number(c.stop_price));}
+ return bits.join(" &nbsp; · &nbsp; ");
+}
+function attachHover(config,chart){
+ const canvas=$(config.main);
+ canvas.onmousemove=event=>{
+  const rect=canvas.getBoundingClientRect(),x=event.clientX-rect.left;
+  const g=chart._geometry;if(!g)return;
+  const index=Math.max(0,Math.min(chart.candles.length-1,Math.floor((x-g.left)/g.slot)));
+  chartState[config.series].hoverIndex=index;
+  drawPriceChart(config,chart,index);drawRsiChart(config,chart,index);
+  $(config.hover).innerHTML=formatHover(chart.candles[index],config.kind);
+ };
+ canvas.onmouseleave=()=>{
+  chartState[config.series].hoverIndex=null;
+  drawPriceChart(config,chart);drawRsiChart(config,chart);
+ };
+}
+function drawOne(config,chart){
+ drawPriceChart(config,chart);drawRsiChart(config,chart);attachHover(config,chart);
+ const last=(chart.candles||[]).slice(-1)[0];
+ if(last){
+  $(config.footer).textContent=(chart.candles.length+" one-minute bars · "+(chart.candles[0].time||"")+"–"+(last.time||""));
+  if(config.kind==="spot")$("spotRsiValue").textContent="1m "+number(last.rsi)+" · 5m "+number(last.rsi5m);
+  else $(config.series==="ce"?"ceRsiValue":"peRsiValue").textContent="RSI "+number(last.rsi)+" · Opp "+number(last.opposite_rsi);
+ }
+}
+function renderCandleTable(id,candles,kind){
+ if(!candles||!candles.length){$(id).innerHTML='<div class="empty">No one-minute rows</div>';return;}
+ const columns=kind==="spot"
+  ?[["time","Time"],["open","Open"],["high","High"],["low","Low"],["close","Close"],["volume","Volume"],["ema5","EMA 5"],["ema20","EMA 20"],["vwap","VWAP"],["rsi","RSI 1m"],["rsi5m","RSI 5m"]]
+  :[["time","Time"],["open","Open"],["high","High"],["low","Low"],["close","Close"],["volume","Volume"],["oi","OI"],["ema9","EMA 9"],["rsi","RSI"],["opposite_rsi","Opp RSI"],["relative_volume","Rel Vol"],["stop_price","Stop"]];
+ const header="<thead><tr>"+columns.map(c=>"<th>"+c[1]+"</th>").join("")+"</tr></thead>";
+ const body="<tbody>"+candles.map(c=>"<tr>"+columns.map(([key])=>"<td>"+escapeHtml(key==="time"?c[key]:number(c[key],key==="volume"||key==="oi"?0:2))+"</td>").join("")+"</tr>").join("")+"</tbody>";
+ $(id).innerHTML="<table>"+header+body+"</table>";
+}
+function renderChecks(side,chart){
+ const container=$(side==="CE"?"ceChecks":"peChecks");
+ const badge=$(side==="CE"?"ceCheckBadge":"peCheckBadge");
+ const checks=chart.latest_checks||[];
+ const ready=chart.latest_signal;
+ badge.textContent=ready?"BUY SIGNAL READY":"NO ENTRY";
+ badge.className="badge "+(ready?"pass":"block");
+ container.innerHTML=checks.map(check=>
+  '<div class="check-row"><span class="check-state '+(check.passed?"pass":"fail")+'">'+(check.passed?"✓":"×")+'</span><span class="check-name">'+escapeHtml(check.name)+'</span><span class="check-detail">'+escapeHtml(check.detail)+'</span></div>'
+ ).join("")||"No indicator checks available.";
+ const signalBadge=$(side==="CE"?"ceSignalBadge":"peSignalBadge");
+ signalBadge.textContent=ready?"BUY SIGNAL":"NO TRADE";
+ signalBadge.style.color=ready?"#43d6a0":"#f5c36a";
+}
+function renderRules(rules){
+ const names={
+  rsi_period:"RSI period",option_rsi_entry_cross:"Option RSI entry cross",
+  option_ema_period:"Option EMA",minimum_option_premium:"Minimum premium",
+  relative_volume_period:"Relative-volume average",minimum_relative_volume:"Relative-volume floor",
+  breakout_lookback:"NIFTY breakout bars",nifty_ema_fast:"NIFTY fast EMA",nifty_ema_slow:"NIFTY slow EMA",
+  minimum_5m_adx:"Minimum 5m ADX",minimum_ema_spread_pct:"Minimum EMA spread",
+  atr_expansion_ratio:"ATR expansion",opposite_option_rsi_veto:"Opposite RSI veto",
+  initial_stop_loss_pct:"Initial stop",breakeven_at_option_rsi:"Move stop to cost at RSI",
+  full_exit_at_option_rsi:"Full exit at RSI",session_start:"Session starts",last_entry_time:"Last entry time"
+ };
+ const items=Object.entries(names);
+ $("ruleGrid").innerHTML=items.map(([key,label])=>{
+  const value=rules[key];const suffix=key.includes("pct")||key.includes("loss_pct")?"%":key==="minimum_option_premium"?" ₹":key==="minimum_relative_volume"?"x":"";
+  return '<div class="rule"><small>'+escapeHtml(label)+'</small><strong>'+escapeHtml(number(value,3)+suffix)+'</strong></div>';
+ }).join("");
+}
+function renderSession(data){
+ $("kpiDate").textContent=data.trade_date;
+ $("kpiPair").textContent=number(data.strike,0)+" · "+data.expiry;
+ $("kpiSpotCount").textContent=number(data.summary.nifty_candles,0);
+ $("kpiOptionCount").textContent=number(data.summary.ce_candles,0)+" / "+number(data.summary.pe_candles,0);
+ $("kpiCe").textContent=data.summary.ce_signals+" signals · "+data.summary.ce_trades+" trades";
+ $("kpiPe").textContent=data.summary.pe_signals+" signals · "+data.summary.pe_trades+" trades";
+ $("ceSubtitle").textContent=data.ce_contract.trading_symbol+" · "+data.ce_contract.candle_count+" actual bars";
+ $("peSubtitle").textContent=data.pe_contract.trading_symbol+" · "+data.pe_contract.candle_count+" actual bars";
+ $("spotSubtitle").textContent=data.trade_date+" · 1m spot candles";
+ $("vwapSource").textContent=data.vwap_source;
+ renderRules(data.rules);
+ for(const key of ["spot","ce","pe"]){
+  chartState[key]={hoverIndex:null};
+  drawOne(chartConfigs[key],data[key]);
+ }
+ renderCandleTable("spotTable",data.spot.candles,"spot");
+ renderCandleTable("ceTable",data.ce.candles,"option");
+ renderCandleTable("peTable",data.pe.candles,"option");
+ renderChecks("CE",data.ce);renderChecks("PE",data.pe);
+ $("chartGrid").scrollIntoView({behavior:"smooth",block:"start"});
+}
+let resizeFrame=null;
+window.addEventListener("resize",()=>{
+ if(!sessionData)return;
+ if(resizeFrame)cancelAnimationFrame(resizeFrame);
+ resizeFrame=requestAnimationFrame(()=>{
+  for(const key of ["spot","ce","pe"]){
+   const hover=chartState[key]?.hoverIndex??null;
+   drawPriceChart(chartConfigs[key],sessionData[key],hover);
+   drawRsiChart(chartConfigs[key],sessionData[key],hover);
+  }
+ });
+});
+$("tradeDate").addEventListener("change",loadPairs);
+$("loadCharts").addEventListener("click",loadSession);
+loadDates();
+</script>
+</body>
+</html>
