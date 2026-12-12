@@ -45,3 +45,21 @@ def test_positive_oi_without_rising_premium_does_not_count_as_long_buildup():
     result = analyze_latest(spot, option, "CE")
     assert result.action == "NO_TRADE"
     assert any("premium increase and positive OI" in reason for reason in result.reasons)
+
+def test_stale_option_data_is_always_no_trade():
+    spot = candles(100)
+    option = candles(100)
+    option["timestamp"] = (pd.to_datetime(option["timestamp"], utc=True) - pd.Timedelta(minutes=2)).astype(str)
+    result = analyze_latest(spot, option, "CE")
+    assert result.action == "NO_TRADE"
+    assert result.regime == "STALE_OPTION_DATA"
+    assert any("max allowed age is 60 seconds" in reason for reason in result.reasons)
+
+
+def test_future_dated_option_data_is_blocked():
+    spot = candles(100)
+    option = candles(100)
+    option["timestamp"] = (pd.to_datetime(option["timestamp"], utc=True) + pd.Timedelta(minutes=1)).astype(str)
+    result = analyze_latest(spot, option, "PE")
+    assert result.action == "NO_TRADE"
+    assert result.regime == "STALE_OPTION_DATA"
