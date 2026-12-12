@@ -157,7 +157,12 @@ def collect_rejected_scenarios(
             **fields,
         })
 
-    for _, row in scan[scan["rsi_30_reclaim_blocked"]].head(max_samples).iterrows():
+    def selected_rows(column: str) -> pd.DataFrame:
+        if column not in scan.columns:
+            return scan.iloc[0:0]
+        return scan.loc[pd.Series(scan[column], index=scan.index).fillna(False).astype(bool)]
+
+    for _, row in selected_rows("rsi_30_reclaim_blocked").head(max_samples).iterrows():
         add(
             row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
             f"{side} option RSI touched/reclaimed 30 while the opposite-side RSI was at/above {opposite_rsi_block}.",
@@ -165,14 +170,14 @@ def collect_rejected_scenarios(
             opposite_option_rsi=float(row["opposite_option_rsi"]),
         )
 
-    missing = scan[scan["opposite_rsi_missing_signal"]]
+    missing = selected_rows("opposite_rsi_missing_signal")
     for _, row in missing.head(max_samples - len(rejected)).iterrows():
         add(
             row, "OPPOSITE_SIDE_DATA_UNAVAILABLE",
             "Same-strike, same-expiry opposite CE/PE RSI data is unavailable; entry was blocked.",
         )
 
-    veto = scan[scan["opposite_rsi_rejected_signal"] & ~scan["rsi_30_reclaim_blocked"]]
+    veto = selected_rows("opposite_rsi_rejected_signal")
     for _, row in veto.head(max_samples - len(rejected)).iterrows():
         add(
             row, "OPPOSITE_SIDE_RSI_60_VETO",
@@ -181,7 +186,7 @@ def collect_rejected_scenarios(
             opposite_option_rsi=float(row["opposite_option_rsi"]),
         )
 
-    for _, row in scan[scan["premium_rejected_signal"]].head(max_samples - len(rejected)).iterrows():
+    for _, row in selected_rows("premium_rejected_signal").head(max_samples - len(rejected)).iterrows():
         add(
             row, "SIGNAL_PREMIUM_BELOW_FLOOR",
             f"Signal candle premium was below ₹{min_option_premium:.2f}; the next-open entry is checked separately.",
@@ -189,7 +194,7 @@ def collect_rejected_scenarios(
             minimum_option_premium=float(min_option_premium),
         )
 
-    candidates = scan[scan["buy_signal"]]
+    candidates = selected_rows("buy_signal")
     for idx, row in candidates.iterrows():
         entry_idx = int(idx) + 1
         if entry_idx >= len(scan) or len(rejected) >= max_samples:
