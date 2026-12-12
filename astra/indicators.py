@@ -64,6 +64,7 @@ def add_option_indicators(frame: pd.DataFrame) -> pd.DataFrame:
     out["volume_sma_20"] = out["volume"].rolling(20, min_periods=10).mean()
     out["relative_volume"] = out["volume"] / out["volume_sma_20"].replace(0, np.nan)
     out["oi_change"] = out["oi"].diff()
+    out["premium_change"] = out["close"].diff()
     return out
 
 def resample_spot_5m(frame: pd.DataFrame) -> pd.DataFrame:

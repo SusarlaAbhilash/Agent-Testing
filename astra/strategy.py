@@ -98,11 +98,14 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
     option_rsi = float(last_o.rsi_option) if _finite(last_o.rsi_option) else np.nan
     relvol = float(last_o.relative_volume) if _finite(last_o.relative_volume) else np.nan
     oi_change = float(last_o.oi_change) if _finite(last_o.oi_change) else np.nan
+    premium_change = float(last_o.premium_change) if _finite(last_o.premium_change) else np.nan
     option_momentum = _finite(last_o.ema_9) and float(last_o.close) > float(last_o.ema_9)
     # Buying either CE or PE requires the selected option premium itself to show strength.
     option_rsi_ok = _finite(option_rsi) and option_rsi >= 50
     volume_ok = _finite(relvol) and relvol >= 1.10
-    oi_ok = _finite(oi_change) and _finite(last_o.oi) and float(last_o.oi) > 0 and oi_change > 0
+    # Treat rising OI as long buildup only when the selected option premium rises too.
+    oi_ok = (_finite(oi_change) and _finite(premium_change) and _finite(last_o.oi)
+             and float(last_o.oi) > 0 and oi_change > 0 and premium_change > 0)
     side_trend = bullish if side == "CE" else bearish
     opposite_trend = bearish if side == "CE" else bullish
 
@@ -116,7 +119,7 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
     if not _finite(relvol):
         warnings.append("Option relative volume is unavailable for the latest candle.")
     if not oi_ok:
-        warnings.append("Option OI increase is unavailable or non-positive; OI confirmation is not assumed.")
+        warnings.append("A positive OI change with a rising option premium is required to count as long buildup.")
     warnings.append("Historical bid/ask, IV and Greeks are absent from the supplied candle files; they are not fabricated.")
 
     reasons: list[str] = []
@@ -139,7 +142,7 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
     if not volume_ok:
         reasons.append("Option relative-volume confirmation (1.10x) is missing.")
     if not oi_ok:
-        reasons.append("Positive option OI change confirmation is missing.")
+        reasons.append("Selected option does not show simultaneous premium increase and positive OI change (long-buildup filter).")
 
     regime_permits_entry = regime in ("BULLISH", "BEARISH", "VOLATILITY_EXPANSION")
     passed = regime_permits_entry and side_trend and breakout_ok and rsi_ok and option_momentum and option_rsi_ok and volume_ok and oi_ok
@@ -153,6 +156,7 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
         "option_rsi": option_rsi if _finite(option_rsi) else None,
         "relative_volume": relvol if _finite(relvol) else None,
         "oi_change": oi_change if _finite(oi_change) else None,
+        "premium_change": premium_change if _finite(premium_change) else None,
     }
     if passed:
         return Signal(f"BUY_{side}", side, regime, 100, ts, float(last_s.close), float(last_o.close),

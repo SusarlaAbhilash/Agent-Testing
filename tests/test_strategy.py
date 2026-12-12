@@ -37,3 +37,11 @@ def test_invalid_side_is_rejected():
         assert "CE or PE" in str(exc)
     else:
         raise AssertionError("Invalid side should fail")
+
+def test_positive_oi_without_rising_premium_does_not_count_as_long_buildup():
+    spot = candles(100)
+    option = candles(100)
+    option.loc[len(option) - 1, "close"] = option.loc[len(option) - 2, "close"] - 1
+    result = analyze_latest(spot, option, "CE")
+    assert result.action == "NO_TRADE"
+    assert any("premium increase and positive OI" in reason for reason in result.reasons)

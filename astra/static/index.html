@@ -72,7 +72,7 @@ const spotLast=results[0].candles[results[0].candles.length-1];
 if(spotLast){
  const chain=await api('/api/chain/snapshot?trade_date='+d+'&timestamp='+encodeURIComponent(spotLast.timestamp));
  const z=chain.summary||{};
- el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · stale >60s '+chain.stale_contracts_over_60s;
+ el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · CE/PE long-build '+(z.ce_long_buildup_contracts??0)+'/'+(z.pe_long_buildup_contracts??0)+' · stale >60s '+chain.stale_contracts_over_60s;
  el('topCeOi').textContent=JSON.stringify(z.top_ce_oi_strikes||[],null,2);
  el('topPeOi').textContent=JSON.stringify(z.top_pe_oi_strikes||[],null,2);
 }

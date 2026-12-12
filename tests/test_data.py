@@ -72,6 +72,8 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     assert chain["summary"]["ce_total_oi"] == 12000
     assert chain["summary"]["pe_total_oi"] == 11000
     assert round(chain["summary"]["pcr_oi"], 4) == round(11000 / 12000, 4)
+    assert chain["summary"]["ce_long_buildup_contracts"] == 0
+    assert chain["summary"]["pe_long_buildup_contracts"] == 0
     assert chain["stale_contracts_over_60s"] == 0
 
 

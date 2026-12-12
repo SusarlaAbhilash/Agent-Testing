@@ -38,7 +38,7 @@ def build_signal_frame(spot: pd.DataFrame, option: pd.DataFrame, side: str) -> p
                           "ema_9": "option_ema_9", "rsi_option": "option_rsi"})
     frame = aligned.merge(
         o[["timestamp", "option_open", "option_high", "option_low", "option_close",
-           "option_volume", "option_oi", "option_ema_9", "option_rsi", "relative_volume", "oi_change"]],
+           "option_volume", "option_oi", "option_ema_9", "option_rsi", "relative_volume", "oi_change", "premium_change"]],
         on="timestamp", how="inner",
     ).sort_values("timestamp").reset_index(drop=True)
     if frame.empty:
@@ -70,7 +70,7 @@ def build_signal_frame(spot: pd.DataFrame, option: pd.DataFrame, side: str) -> p
         frame["breakout_level"] = prior_low
     premium = (frame["option_close"] > frame["option_ema_9"]) & (frame["option_rsi"] >= 50)
     volume_ok = frame["relative_volume"] >= 1.10
-    oi_ok = (frame["oi_change"] > 0) & (frame["option_oi"] > 0)
+    oi_ok = (frame["oi_change"] > 0) & (frame["premium_change"] > 0) & (frame["option_oi"] > 0)
     regime_ok = pd.Series(np.isin(regime, ["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"]), index=frame.index)
     regime_ok &= trend
     frame["regime"] = regime
@@ -178,7 +178,7 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
 
     held = frame.loc[entry_idx:exit_idx]
     mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry)
-    mae = float(entry - pd.to_numeric(held["option_low"], errors="coerce").min())
+    mae = max(0.0, float(entry - pd.to_numeric(held["option_low"], errors="coerce").min()))
     gross = points_lots * lot_size
     charges = lots * charges_per_lot_round_trip
     return {

@@ -213,6 +213,10 @@ class DataCatalog:
         ce_oi, pe_oi = total(ce, "oi"), total(pe, "oi")
         ce_volume, pe_volume = total(ce, "volume"), total(pe, "volume")
         ce_change, pe_change = total(ce, "oi_change"), total(pe, "oi_change")
+        ce_long = ce[(pd.to_numeric(ce["oi_change"], errors="coerce") > 0)
+                     & (pd.to_numeric(ce["premium_change"], errors="coerce") > 0)]
+        pe_long = pe[(pd.to_numeric(pe["oi_change"], errors="coerce") > 0)
+                     & (pd.to_numeric(pe["premium_change"], errors="coerce") > 0)]
         pcr_oi = pe_oi / ce_oi if ce_oi is not None and ce_oi > 0 and pe_oi is not None else None
         pcr_volume = pe_volume / ce_volume if ce_volume is not None and ce_volume > 0 and pe_volume is not None else None
 
@@ -250,6 +254,10 @@ class DataCatalog:
                 "ce_contracts": int(len(ce)), "pe_contracts": int(len(pe)),
                 "ce_total_oi": ce_oi, "pe_total_oi": pe_oi, "pcr_oi": pcr_oi,
                 "ce_oi_change": ce_change, "pe_oi_change": pe_change,
+                "ce_long_buildup_contracts": int(len(ce_long)),
+                "pe_long_buildup_contracts": int(len(pe_long)),
+                "ce_long_buildup_oi_change": total(ce_long, "oi_change"),
+                "pe_long_buildup_oi_change": total(pe_long, "oi_change"),
                 "ce_total_volume": ce_volume, "pe_total_volume": pe_volume, "pcr_volume": pcr_volume,
                 "top_ce_oi_strikes": top_strikes(ce), "top_pe_oi_strikes": top_strikes(pe),
             },
