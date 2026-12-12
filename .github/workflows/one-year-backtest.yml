@@ -12,6 +12,8 @@ permissions:
 jobs:
   backtest:
     runs-on: ubuntu-latest
+    env:
+      GIT_DEFAULT_HASH: sha256
     timeout-minutes: 90
     steps:
       - name: Checkout repository and download Git LFS history
