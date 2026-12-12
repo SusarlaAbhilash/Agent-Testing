@@ -1,5 +1,6 @@
 from __future__ import annotations
 from functools import lru_cache
+import json
 from pathlib import Path
 import duckdb
 import pandas as pd
@@ -71,12 +72,33 @@ class DataCatalog:
     def dates(self):
         return sorted(self.spot["trade_date"].dropna().unique().tolist())
 
+    @staticmethod
+    def _valid_options_index() -> bool:
+        """Trust the Parquet cache only when its complete-build marker matches the source CSV."""
+        source = config.OPTIONS_FILE
+        marker = config.OPTIONS_INDEX_MANIFEST
+        if not source.exists() or config.is_git_lfs_pointer(source) or not marker.exists():
+            return False
+        if not any(config.OPTIONS_PARQUET_DIR.rglob("*.parquet")):
+            return False
+        try:
+            metadata = json.loads(marker.read_text(encoding="utf-8"))
+            stat = source.stat()
+            return (
+                int(metadata.get("source_size", -1)) == stat.st_size
+                and int(metadata.get("source_mtime_ns", -1)) == stat.st_mtime_ns
+                and int(metadata.get("rows", 0)) > 0
+                and int(metadata.get("partitions", 0)) > 0
+            )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            return False
+
     def _db(self):
         self._require(config.OPTIONS_FILE, "NIFTY options data")
         if self._conn is None:
             self._conn = duckdb.connect(database=":memory:")
             self._conn.execute("SET TimeZone='Asia/Kolkata'")
-            cached = list(config.OPTIONS_PARQUET_DIR.rglob("*.parquet")) if config.OPTIONS_PARQUET_DIR.exists() else []
+            cached = self._valid_options_index()
             if cached:
                 path = str(config.OPTIONS_PARQUET_DIR / "**" / "*.parquet").replace("'", "''")
                 self._conn.execute(f"CREATE VIEW option_source AS SELECT * FROM read_parquet('{path}', hive_partitioning=true)")
@@ -274,5 +296,5 @@ class DataCatalog:
             "options_file": config.OPTIONS_FILE.exists(),
             "options_lfs_pointer": config.is_git_lfs_pointer(config.OPTIONS_FILE),
             "manifest_file": config.MANIFEST_FILE.exists(), "daily_mapping_file": config.DAILY_MAPPING_FILE.exists(),
-            "options_parquet_indexed": config.OPTIONS_PARQUET_DIR.exists() and any(config.OPTIONS_PARQUET_DIR.rglob("*.parquet")),
+            "options_parquet_indexed": self._valid_options_index(),
             "live_order_routing_enabled": False}
