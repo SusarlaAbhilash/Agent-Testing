@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import duckdb
@@ -44,6 +46,22 @@ def build_partitioned_index(source: Path, output_dir: Path) -> tuple[int, int]:
     ).fetchone()[0]
     con.close()
     partitions = len(list(output_dir.glob("trade_date=*")))
+    source_stat = source.stat()
+    marker = output_dir / "_index_manifest.json"
+    metadata = {
+        "source_file": source.name,
+        "source_size": source_stat.st_size,
+        "source_mtime_ns": source_stat.st_mtime_ns,
+        "rows": int(count),
+        "partitions": int(partitions),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "format": "parquet",
+        "partition_column": "trade_date",
+        "compression": "zstd",
+    }
+    temporary_marker = marker.with_suffix(".tmp")
+    temporary_marker.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    temporary_marker.replace(marker)
     return int(count), partitions
 
 
