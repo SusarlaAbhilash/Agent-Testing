@@ -38,11 +38,11 @@ The first signal filter checks NIFTY EMA 5/20 direction, a basis-adjusted future
 
 The NIFTY spot index CSV reports zero volume in the inspected sample, so its own volume-weighted VWAP is unavailable. The current implementation derives a **spot-equivalent VWAP proxy** by adjusting nearest-expiry futures session VWAP by the same-timestamp spot/futures basis. Futures are used only as an analytical input, never as a tradable ASTRA instrument. This proxy must be independently validated before relying on it in strategy research.
 
-The supplied candle files do not contain historical bid/ask, IV or option Greeks. These fields are labelled unavailable and are not fabricated. Build the date-partitioned local cache with `python scripts/build_option_index.py` before using the date-range endpoint; it intentionally refuses a full multi-date scan against the unindexed 586 MB CSV.
+The supplied candle files do not contain historical bid/ask, IV or option Greeks. These fields are labelled unavailable and are not fabricated. Build the date-partitioned local cache with `python scripts/build_option_index.py` before using contract selection, option charts or backtests. The app intentionally refuses repeated scans against the unindexed 586 MB CSV. The cache is generated locally and must not be committed.
 
 ## Backtest scope and limitations
 
-The first replay endpoint is a single-contract, one-day mechanical smoke test with configurable percentage stop/target and an option RSI exit. It is **not** the complete ASTRA strategy backtester and does not establish a profitable edge. Brokerage, statutory charges, taxes and slippage are not included. A later phase must implement full intraday multi-day replay, complete entry/exit rules, lot-size-aware P&L, realistic costs, trade logs, MFE/MAE and walk-forward validation.
+The single-contract endpoint is a one-day smoke test. The date-range engine resolves the daily ATM-relative strike and mapped expiry for each session, confirms actual option candles, scans one-minute entries using completed five-minute context, and produces a trade journal with two-lot scale-out, stop/target/trailing logic, configurable slippage/charges and MFE/MAE. It permits at most one trade per day and uses the first complete signal.
 
 NIFTY futures, stock options and equity instruments are not tradable through this first release. Live order routing is hard-disabled. Research/paper mode only.
 
