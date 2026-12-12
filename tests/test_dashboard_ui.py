@@ -106,3 +106,24 @@ def test_frontend_api_paths_exist_in_fastapi_router():
         "/api/capabilities",
     }
     assert required <= registered
+
+
+
+def test_manual_testing_dashboard_does_not_render_ema_vwap_or_other_signal_filters():
+    page = (HTML.parent / "testing.html").read_text(encoding="utf-8").lower()
+    assert "ema" not in page
+    assert "vwap" not in page
+    assert "adx" not in page
+    assert "relative_volume" not in page
+    assert "oi_change" not in page
+    assert "option_rsi_30_reclaim" in page
+    assert "opposite_option_rsi_max_inclusive" in page
+
+
+def test_api_capabilities_explicitly_prohibit_non_rsi_signal_filters():
+    from astra.api import capabilities
+
+    payload = capabilities()
+    prohibited = {item.lower() for item in payload["prohibited_from_builtin_strategy"]}
+    assert {"ema", "vwap", "macd", "bollinger bands", "adx"} <= prohibited
+    assert payload["implemented"].count("Wilder RSI(14) with SMA initialization") == 1
