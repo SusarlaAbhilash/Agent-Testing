@@ -233,8 +233,10 @@ def simulate_trade(
 
         # RSI breakeven is triggered by a post-entry cross from below the level.
         # The stop is moved after this candle and is active from the next candle.
+        # The previous row is the completed signal candle for the entry bar,
+        # so a 50-cross on the first held candle must also move the stop to cost.
         previous_rsi = pd.to_numeric(
-            pd.Series([frame.loc[idx - 1, "option_rsi"] if idx > entry_idx else np.nan]), errors="coerce"
+            pd.Series([frame.loc[idx - 1, "option_rsi"]]), errors="coerce"
         ).iloc[0]
         if (remaining and not breakeven_triggered and pd.notna(previous_rsi)
                 and pd.notna(option_rsi) and float(previous_rsi) < breakeven_rsi <= float(option_rsi)):
