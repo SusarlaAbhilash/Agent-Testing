@@ -38,7 +38,7 @@ The first signal filter checks NIFTY EMA 5/20 direction, a basis-adjusted future
 
 The NIFTY spot index CSV reports zero volume in the inspected sample, so its own volume-weighted VWAP is unavailable. The current implementation derives a **spot-equivalent VWAP proxy** by adjusting nearest-expiry futures session VWAP by the same-timestamp spot/futures basis. Futures are used only as an analytical input, never as a tradable ASTRA instrument. This proxy must be independently validated before relying on it in strategy research.
 
-The supplied candle files do not contain historical bid/ask, IV or option Greeks. These fields are labelled unavailable and are not fabricated.
+The supplied candle files do not contain historical bid/ask, IV or option Greeks. These fields are labelled unavailable and are not fabricated. Build the date-partitioned local cache with `python scripts/build_option_index.py` before using the date-range endpoint; it intentionally refuses a full multi-date scan against the unindexed 586 MB CSV.
 
 ## Backtest scope and limitations
 
@@ -55,6 +55,7 @@ NIFTY futures, stock options and equity instruments are not tradable through thi
 - `GET /api/candles/option?trade_date=YYYY-MM-DD&instrument_key=...`
 - `GET /api/analyze?trade_date=YYYY-MM-DD&instrument_key=...&side=CE|PE`
 - `GET /api/backtest/contract?trade_date=...&instrument_key=...&side=CE|PE`
+- `GET /api/backtest/range?start_date=...&end_date=...&option_type=CE|PE&strike_offset=0`
 - `GET /api/capabilities`
 
 ## Dataset integrity audit
