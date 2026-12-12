@@ -33,7 +33,10 @@ bool requireRelativeVolume = input.bool(true, "Require option relative volume")
 float minAdx = input.float(18.0, "Minimum 5m ADX (sideways filter)", minval = 1, maxval = 60)
 float minEmaSpreadPct = input.float(0.025, "Minimum EMA spread (%)", minval = 0, step = 0.005)
 float volatilityExpansion = input.float(1.50, "ATR expansion threshold", minval = 1.0, step = 0.05)
-float optionRsiExit = input.float(65.0, "Option RSI exit", minval = 50, maxval = 90, step = 1)
+float optionRsiBreakeven = input.float(50.0, "Move stop to cost when option RSI reaches", minval = 1, maxval = 99, step = 1)
+float optionRsiExit = input.float(60.0, "Exit when option RSI reaches", minval = 1, maxval = 100, step = 1)
+float minOptionPremium = input.float(130.0, "Minimum option premium (₹)", minval = 0, step = 1)
+string oppositeOptionSymbol = input.symbol("NSE:NIFTY", "Opposite CE/PE same-strike symbol (select manually)")
 string tradeSession = input.session("0915-1515", "NSE trading session")
 
 // Fetch 5m underlying values and a prior-bar breakout level.
@@ -77,20 +80,28 @@ string regime = expanding ? "VOLATILITY EXPANSION" :
 bool sideTrend = optionSide == "CE" ? bullishTrend : bearishTrend
 bool breakoutOk = not useBreakout or (optionSide == "CE" ? niftyClose1 > priorHigh1 : niftyClose1 < priorLow1)
 bool spotRsiOk = optionSide == "CE" ? (niftyRsi1 >= 55 and niftyRsi5 >= 52) : (niftyRsi1 <= 45 and niftyRsi5 <= 48)
-bool optionMomentumOk = close > optionEma9 and optionRsi >= 50
+float oppositeOptionRsi = request.security(oppositeOptionSymbol, timeframe.period, ta.rsi(close, 14), gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_off)
+string expectedOppositeSide = optionSide == "CE" ? "PE" : "CE"
+bool oppositeSymbolConfigured = str.contains(str.upper(oppositeOptionSymbol), expectedOppositeSide)
+bool oppositeRsiVeto = oppositeSymbolConfigured and oppositeOptionRsi >= 60
+bool optionRsi30Reclaim = ta.crossover(optionRsi, 30)
+bool optionMomentumOk = close > optionEma9 and optionRsi30Reclaim
+bool optionPremiumOk = close >= minOptionPremium
 bool optionVolumeOk = not requireRelativeVolume or (not na(optionRelativeVolume) and optionRelativeVolume >= minRelativeVolume)
 bool regimeOk = not sideways and (bullishTrend or bearishTrend or expanding) and sideTrend
 bool sessionOk = not na(time(timeframe.period, tradeSession))
 bool chartOk = timeframe.isminutes and timeframe.multiplier == 5
 
-bool longSignal = barstate.isconfirmed and chartOk and sessionOk and regimeOk and breakoutOk and spotRsiOk and optionMomentumOk and optionVolumeOk
+bool longSignal = barstate.isconfirmed and chartOk and sessionOk and regimeOk and breakoutOk and spotRsiOk and optionMomentumOk and optionPremiumOk and optionVolumeOk and not oppositeRsiVeto
 string noTradeReason = not chartOk ? "Use a 5-minute option chart" :
      not sessionOk ? "Outside NSE session" :
      sideways ? "Sideways market" :
      not sideTrend ? "NIFTY trend disagrees with selected CE/PE" :
      not breakoutOk ? "No confirmed 20-bar breakout" :
      not spotRsiOk ? "5m NIFTY RSI confirmation missing" :
-     not optionMomentumOk ? "Option premium momentum missing" :
+     oppositeRsiVeto ? "Opposite CE/PE RSI >= 60 veto" :
+     not optionMomentumOk ? "Option RSI has not reclaimed 30 with premium above EMA 9" :
+     not optionPremiumOk ? "Option premium is below minimum" :
      not optionVolumeOk ? "Option relative-volume confirmation missing" : "No complete entry"
 
 // Position and scaled-exit state.
@@ -124,8 +135,9 @@ if strategy.position_size > 0
     float target1 = entryPrice + target1Points
     float target2 = entryPrice + target2Points
 
-    // After +10 points, protect the remaining exposure at breakeven.
-    if high >= target1
+    // RSI reaching 50 after the RSI-30 entry moves the remaining position to cost.
+    // The updated stop is submitted after this bar and is active on the next bar.
+    if optionRsi >= optionRsiBreakeven
         initialStop := math.max(nz(initialStop, entryPrice), entryPrice)
         runnerStop := math.max(nz(runnerStop, entryPrice), entryPrice)
 
@@ -154,9 +166,9 @@ if strategy.position_size > 0
                  qty = runnerQuantity, limit = target2, stop = runnerStop,
                  comment_profit = "T2 + points", comment_loss = "Runner stop")
 
-    // Use the configured 60–70 RSI exit midpoint on the option premium itself.
+    // Exit the remaining quantity when the option premium RSI reaches 60.
     if optionRsi >= optionRsiExit
-        strategy.close("NIFTY_OPTION_BUY", comment = "Option RSI exit")
+        strategy.close("NIFTY_OPTION_BUY", comment = "Option RSI 60 exit")
 
 if flatNow
     initialStop := na
@@ -195,9 +207,9 @@ if barstate.islast
     table.cell(panel, 0, 6, "REASON")
     table.cell(panel, 1, 6, strategy.position_size > 0 ? "Managing open trade" : longSignal ? "All filters pass" : noTradeReason)
     table.cell(panel, 0, 7, "OI / IV / GREEKS")
-    table.cell(panel, 1, 7, "Not used: chart feed limitation")
+    table.cell(panel, 1, 7, "Opp RSI: " + (oppositeSymbolConfigured ? str.tostring(oppositeOptionRsi, "#.0") : "select paired chart"))
     table.cell(panel, 0, 8, "MODE")
     table.cell(panel, 1, 8, "Historical strategy tester only")
 
 alertcondition(longSignal, "ASTRA NIFTY Option Buy", "ASTRA confirmed a directional NIFTY option-buy setup on the selected CE/PE chart.")
-alertcondition(not longSignal and strategy.position_size == 0, "ASTRA No Trade", "ASTRA filters did not confirm an option-buy entry.")
+alertcondition(not longSignal and strategy.position_size == 0, "ASTRA No Trade", "ASTRA filters did not confirm an option-buy entry. Check RSI-30 reclaim, opposing RSI, premium floor and trend filters.")
