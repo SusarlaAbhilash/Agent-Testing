@@ -51,6 +51,7 @@ def _spot_context(spot: pd.DataFrame) -> pd.DataFrame:
     frame["rsi1m"] = rsi(frame["close"], 14)
     five = resample_spot_5m(frame)
     five = five[five["is_complete"]].copy()
+    five["timestamp"] = pd.to_datetime(five["timestamp"], errors="coerce").dt.tz_convert("UTC")
     five["bar_complete_at"] = five["timestamp"] + pd.Timedelta(minutes=5)
     frame["bar_close_time"] = frame["timestamp"] + pd.Timedelta(minutes=1)
     merged = pd.merge_asof(
