@@ -57,7 +57,12 @@ Minute OHLC cannot reveal intrabar event ordering; if a stop and target are both
 - `GET /api/backtest/contract?trade_date=...&instrument_key=...&side=CE|PE`
 - `GET /api/backtest/range?start_date=...&end_date=...&option_type=CE|PE&strike_offset=0`
 - `GET /api/chain/snapshot?trade_date=...&timestamp=...`
+- TradingView script: `pine/ASTRA_NIFTY_Option_Tester_v6.pine`
 - `GET /api/capabilities`
+
+## TradingView Pine Script tester
+
+`pine/ASTRA_NIFTY_Option_Tester_v6.pine` is a TradingView Pine v6 strategy for a one-minute NIFTY CE or PE option chart. It checks NIFTY 1-minute direction plus the prior completed 5-minute context, option premium EMA/RSI and relative volume, breakout confirmation, sideways filtering, two-stage exits and the runner trail. Add it through TradingView Pine Editor and apply it to the option chart you want to test; select CE or PE to match that chart. This standalone Pine tester cannot read the historical multi-strike Upstox dataset or reliably supply historical options-chain OI, bid/ask, IV or Greeks, so it explicitly does not include those chain filters. Use the ASTRA Python dataset engine for the candle-derived OI/volume chain research.
 
 ## Historical option-chain snapshot
 

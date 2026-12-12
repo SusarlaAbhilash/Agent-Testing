@@ -1,0 +1,199 @@
+//@version=6
+strategy(
+     "ASTRA — NIFTY Option Buyer Tester",
+     overlay = true,
+     pyramiding = 0,
+     initial_capital = 100000,
+     default_qty_type = strategy.fixed,
+     default_qty_value = 1,
+     commission_type = strategy.commission.percent,
+     commission_value = 0,
+     calc_on_order_fills = true,
+     process_orders_on_close = false
+)
+
+// Apply this strategy to a 1-minute NIFTY CE or PE option chart.
+// The chart symbol is the option premium being tested. The NIFTY symbol below
+// supplies the underlying 1-minute and completed 5-minute market context.
+// This script never creates futures or short-option entries.
+
+string niftySymbol = input.symbol("NSE:NIFTY", "NIFTY underlying symbol")
+string optionSide = input.string("CE", "Option chart side", options = ["CE", "PE"])
+int lots = input.int(2, "Lots", minval = 1, maxval = 20)
+int lotSize = input.int(65, "Units per lot", minval = 1)
+float stopLossPct = input.float(20.0, "Initial premium stop (%)", minval = 0.1, maxval = 80, step = 0.5)
+float target1Points = input.float(10.0, "First target (option points)", minval = 0.05)
+float target2Points = input.float(20.0, "Runner activation / target (points)", minval = 0.10)
+float trailStepPoints = input.float(5.0, "Runner trail step (points)", minval = 0.05)
+bool trailRunner = input.bool(true, "Trail runner after second target")
+bool useBreakout = input.bool(true, "Require NIFTY 20-bar breakout")
+int breakoutLength = input.int(20, "Breakout lookback (1m bars)", minval = 5, maxval = 100)
+float minRelativeVolume = input.float(1.10, "Minimum option relative volume", minval = 0.1, step = 0.05)
+bool requireRelativeVolume = input.bool(true, "Require option relative volume")
+float minAdx = input.float(18.0, "Minimum 5m ADX (sideways filter)", minval = 1, maxval = 60)
+float minEmaSpreadPct = input.float(0.025, "Minimum EMA spread (%)", minval = 0, step = 0.005)
+float volatilityExpansion = input.float(1.50, "ATR expansion threshold", minval = 1.0, step = 0.05)
+float optionRsiExit = input.float(65.0, "Option RSI exit", minval = 50, maxval = 90, step = 1)
+string tradeSession = input.session("0915-1515", "NSE trading session")
+
+// Fetch 1m underlying values and a prior-bar breakout level.
+f_one_minute_context() =>
+    [diPlus, diMinus, adxValue] = ta.dmi(14, 14)
+    [close, ta.ema(close, 5), ta.ema(close, 20), ta.rsi(close, 14), ta.vwap(hlc3),
+     ta.highest(high, breakoutLength)[1], ta.lowest(low, breakoutLength)[1],
+     ta.atr(14), ta.sma(ta.atr(14), 30), adxValue]
+
+// Every 5m item is offset by one complete 5m bar. lookahead_on therefore
+// publishes only the previously completed 5m candle, avoiding a live 5m leak.
+f_completed_five_minute_context() =>
+    [diPlus, diMinus, adxValue] = ta.dmi(14, 14)
+    [close[1], ta.ema(close, 5)[1], ta.ema(close, 20)[1], ta.rsi(close, 14)[1],
+     ta.vwap(hlc3)[1], adxValue[1]]
+
+[niftyClose1, niftyEma5_1, niftyEma20_1, niftyRsi1, niftyVwap1,
+ priorHigh1, priorLow1, niftyAtr1, niftyAtrAverage1, niftyAdx1] =
+    request.security(niftySymbol, "1", f_one_minute_context(),
+      gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_off)
+
+[niftyClose5, niftyEma5_5, niftyEma20_5, niftyRsi5, niftyVwap5, niftyAdx5] =
+    request.security(niftySymbol, "5", f_completed_five_minute_context(),
+      gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_on)
+
+// Indicators on the currently selected CE or PE premium chart.
+float optionEma9 = ta.ema(close, 9)
+float optionRsi = ta.rsi(close, 14)
+float optionVolumeAverage = ta.sma(volume, 20)
+float optionRelativeVolume = optionVolumeAverage > 0 ? volume / optionVolumeAverage : na
+float emaSpreadPct = math.abs(niftyEma5_1 - niftyEma20_1) / math.max(math.abs(niftyClose1), 1) * 100
+float atrExpansionRatio = niftyAtrAverage1 > 0 ? niftyAtr1 / niftyAtrAverage1 : na
+
+bool bullish1 = niftyEma5_1 > niftyEma20_1 and niftyClose1 > niftyVwap1
+bool bearish1 = niftyEma5_1 < niftyEma20_1 and niftyClose1 < niftyVwap1
+bool bullish5 = niftyEma5_5 > niftyEma20_5 and niftyClose5 > niftyVwap5
+bool bearish5 = niftyEma5_5 < niftyEma20_5 and niftyClose5 < niftyVwap5
+bool bullishTrend = bullish1 and bullish5
+bool bearishTrend = bearish1 and bearish5
+bool sideways = niftyAdx5 < minAdx or emaSpreadPct < minEmaSpreadPct
+bool expanding = not na(atrExpansionRatio) and atrExpansionRatio >= volatilityExpansion
+
+string regime = expanding ? "VOLATILITY EXPANSION" :
+     sideways ? "SIDEWAYS" :
+     bullishTrend ? "BULLISH" :
+     bearishTrend ? "BEARISH" : "TRANSITION"
+
+bool sideTrend = optionSide == "CE" ? bullishTrend : bearishTrend
+bool breakoutOk = not useBreakout or (optionSide == "CE" ? niftyClose1 > priorHigh1 : niftyClose1 < priorLow1)
+bool spotRsiOk = optionSide == "CE" ? (niftyRsi1 >= 55 and niftyRsi5 >= 52) : (niftyRsi1 <= 45 and niftyRsi5 <= 48)
+bool optionMomentumOk = close > optionEma9 and optionRsi >= 50
+bool optionVolumeOk = not requireRelativeVolume or (not na(optionRelativeVolume) and optionRelativeVolume >= minRelativeVolume)
+bool regimeOk = not sideways and (bullishTrend or bearishTrend or expanding) and sideTrend
+bool sessionOk = not na(time(timeframe.period, tradeSession))
+bool chartOk = timeframe.isminutes and timeframe.multiplier == 1
+
+bool longSignal = barstate.isconfirmed and chartOk and sessionOk and regimeOk and breakoutOk and spotRsiOk and optionMomentumOk and optionVolumeOk
+string noTradeReason = not chartOk ? "Use a 1-minute option chart" :
+     not sessionOk ? "Outside NSE session" :
+     sideways ? "Sideways market" :
+     not sideTrend ? "NIFTY trend disagrees with selected CE/PE" :
+     not breakoutOk ? "No confirmed 20-bar breakout" :
+     not spotRsiOk ? "1m / completed 5m RSI not aligned" :
+     not optionMomentumOk ? "Option premium momentum missing" :
+     not optionVolumeOk ? "Option relative-volume confirmation missing" : "No complete entry"
+
+// Position and scaled-exit state.
+int totalQuantity = lots * lotSize
+int firstExitQuantity = lots > 1 ? lotSize : totalQuantity
+int runnerQuantity = math.max(totalQuantity - firstExitQuantity, 0)
+var float initialStop = na
+var float runnerStop = na
+var float peakSinceEntry = na
+var bool runnerTrailActive = false
+
+bool newPosition = strategy.position_size > 0 and strategy.position_size[1] <= 0
+bool flatNow = strategy.position_size == 0
+
+if newPosition
+    initialStop := strategy.position_avg_price * (1 - stopLossPct / 100)
+    runnerStop := initialStop
+    peakSinceEntry := high
+    runnerTrailActive := false
+
+if strategy.position_size > 0
+    float entryPrice = strategy.position_avg_price
+    float target1 = entryPrice + target1Points
+    float target2 = entryPrice + target2Points
+
+    // After +10 points, protect the remaining exposure at breakeven.
+    if high >= target1
+        initialStop := math.max(nz(initialStop, entryPrice), entryPrice)
+        runnerStop := math.max(nz(runnerStop, entryPrice), entryPrice)
+
+    // After +20 points, the runner is protected by a five-point ratchet.
+    if trailRunner and runnerQuantity > 0 and high >= target2
+        runnerTrailActive := true
+        peakSinceEntry := math.max(nz(peakSinceEntry, high), high)
+        int trailSteps = int(math.floor(math.max(peakSinceEntry - target2, 0) / trailStepPoints))
+        float ratchetStop = target2 - trailStepPoints + trailSteps * trailStepPoints
+        runnerStop := math.max(nz(runnerStop, entryPrice), ratchetStop)
+
+    // First unit: +10 point partial exit. If only one lot is selected,
+    // that lot is the first unit and the runner quantity is zero.
+    strategy.exit("TARGET_1", from_entry = "NIFTY_OPTION_BUY",
+         qty = firstExitQuantity, limit = target1, stop = initialStop,
+         comment_profit = "T1 + points", comment_loss = "Initial / breakeven stop")
+
+    if runnerQuantity > 0
+        if trailRunner
+            strategy.exit("RUNNER_TRAIL", from_entry = "NIFTY_OPTION_BUY",
+                 qty = runnerQuantity, stop = runnerStop,
+                 comment_loss = "Runner trailing stop")
+        else
+            strategy.exit("TARGET_2", from_entry = "NIFTY_OPTION_BUY",
+                 qty = runnerQuantity, limit = target2, stop = runnerStop,
+                 comment_profit = "T2 + points", comment_loss = "Runner stop")
+
+    // Use the configured 60–70 RSI exit midpoint on the option premium itself.
+    if optionRsi >= optionRsiExit
+        strategy.close("NIFTY_OPTION_BUY", comment = "Option RSI exit")
+
+if flatNow
+    initialStop := na
+    runnerStop := na
+    peakSinceEntry := na
+    runnerTrailActive := false
+
+if longSignal and strategy.position_size == 0
+    strategy.entry("NIFTY_OPTION_BUY", strategy.long, qty = totalQuantity,
+         comment = "BUY " + optionSide)
+
+// Visual output and alerts.
+plot(optionEma9, "Option EMA 9", color = color.aqua)
+plot(strategy.position_size > 0 ? initialStop : na, "Initial / breakeven stop", color = color.red, style = plot.style_linebr)
+plot(strategy.position_size > 0 and runnerQuantity > 0 ? runnerStop : na, "Runner trailing stop", color = color.orange, style = plot.style_linebr)
+plotshape(longSignal, title = "ASTRA BUY", style = shape.labelup, location = location.belowbar,
+     color = color.new(color.green, 0), text = "BUY", textcolor = color.white, size = size.tiny)
+
+var table panel = table.new(position.top_right, 2, 9, border_width = 1)
+if barstate.islast
+    table.cell(panel, 0, 0, "ASTRA · OPTION TESTER", text_color = color.white, bgcolor = color.rgb(25, 45, 75))
+    table.cell(panel, 1, 0, optionSide + " · " + timeframe.period, text_color = color.white, bgcolor = color.rgb(25, 45, 75))
+    table.cell(panel, 0, 1, "REGIME")
+    table.cell(panel, 1, 1, regime)
+    table.cell(panel, 0, 2, "NIFTY RSI 1m / 5m")
+    table.cell(panel, 1, 2, str.tostring(niftyRsi1, "#.0") + " / " + str.tostring(niftyRsi5, "#.0"))
+    table.cell(panel, 0, 3, "OPTION RSI")
+    table.cell(panel, 1, 3, str.tostring(optionRsi, "#.0"))
+    table.cell(panel, 0, 4, "OPTION REL VOL")
+    table.cell(panel, 1, 4, na(optionRelativeVolume) ? "n/a" : str.tostring(optionRelativeVolume, "#.00") + "x")
+    table.cell(panel, 0, 5, "SIGNAL")
+    table.cell(panel, 1, 5, strategy.position_size > 0 ? "IN POSITION" : longSignal ? "BUY " + optionSide : "NO TRADE",
+         text_color = strategy.position_size > 0 ? color.lime : longSignal ? color.lime : color.orange)
+    table.cell(panel, 0, 6, "REASON")
+    table.cell(panel, 1, 6, strategy.position_size > 0 ? "Managing open trade" : longSignal ? "All filters pass" : noTradeReason)
+    table.cell(panel, 0, 7, "OI / IV / GREEKS")
+    table.cell(panel, 1, 7, "Not used: chart feed limitation")
+    table.cell(panel, 0, 8, "MODE")
+    table.cell(panel, 1, 8, "Historical strategy tester only")
+
+alertcondition(longSignal, "ASTRA NIFTY Option Buy", "ASTRA confirmed a directional NIFTY option-buy setup on the selected CE/PE chart.")
+alertcondition(not longSignal and strategy.position_size == 0, "ASTRA No Trade", "ASTRA filters did not confirm an option-buy entry.")

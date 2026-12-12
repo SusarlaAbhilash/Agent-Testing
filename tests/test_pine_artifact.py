@@ -1,0 +1,28 @@
+from pathlib import Path
+
+PINE = Path(__file__).resolve().parents[1] / "pine" / "ASTRA_NIFTY_Option_Tester_v6.pine"
+
+
+def test_pine_tester_is_v6_and_long_option_only():
+    source = PINE.read_text(encoding="utf-8")
+    assert source.startswith("//@version=6")
+    assert 'options = ["CE", "PE"]' in source
+    assert "strategy.long" in source
+    assert "strategy.short" not in source
+    assert "strategy.entry("NIFTY_OPTION_BUY"" in source
+
+
+def test_pine_tester_uses_confirmed_5m_context_and_no_chain_fabrication():
+    source = PINE.read_text(encoding="utf-8")
+    assert "f_completed_five_minute_context" in source
+    assert "lookahead = barmerge.lookahead_on" in source
+    assert "close[1]" in source
+    assert "OI / IV / GREEKS" in source
+    assert "chart feed limitation" in source
+
+
+def test_pine_tester_keeps_user_two_lot_exit_parameters():
+    source = PINE.read_text(encoding="utf-8")
+    for text in ('"First target (option points)"', '"Runner activation / target (points)"',
+                 '"Runner trail step (points)"', '"Option RSI exit"'):
+        assert text in source
