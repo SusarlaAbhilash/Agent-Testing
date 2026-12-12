@@ -149,7 +149,7 @@ def collect_rejected_scenarios(
     for _, row in selected_rows("rsi_30_reclaim_blocked").head(max_samples).iterrows():
         add(
             row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-            f"{side} option RSI touched/reclaimed 30 while the opposite-side RSI was at/above {opposite_rsi_block}.",
+            f"{side} option RSI reclaimed 30 while the opposite-side RSI was above {opposite_rsi_block}.",
             selected_option_rsi=float(row["option_rsi"]),
             opposite_option_rsi=float(row["opposite_option_rsi"]),
         )
@@ -165,7 +165,7 @@ def collect_rejected_scenarios(
     for _, row in veto.head(max_samples - len(rejected)).iterrows():
         add(
             row, "OPPOSITE_SIDE_RSI_60_VETO",
-            f"{side} candidate was rejected because the opposite-side RSI was at/above {opposite_rsi_block}.",
+            f"{side} candidate was rejected because the opposite-side RSI was above {opposite_rsi_block}.
             selected_option_rsi=float(row["option_rsi"]),
             opposite_option_rsi=float(row["opposite_option_rsi"]),
         )
@@ -219,6 +219,8 @@ def simulate_trade(
 
     frame = frame.reset_index(drop=True)
     signal_idx = int(frame.index[frame["buy_signal"].fillna(False)][0])
+    if signal_idx >= len(frame) - 1:
+        return None
     entry_idx = signal_idx
     entry_row = frame.loc[entry_idx]
     entry = float(entry_row["option_close"]) + slippage_points_per_side
@@ -455,7 +457,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "status": "COMPLETED", "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
         "option_type": option_type, "strike_offset_from_daily_atm": strike_offset,
         "mapping_days": int(len(mapping)), "trades_count": len(trades), "skipped_days": len(skipped),
-        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else 0.0,
+        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else None,
         "gross_pnl": round(gross, 2), "net_pnl": round(net, 2),
         "profit_factor": round(gains / loss_total, 3) if loss_total else (None if not gains else "Infinity"),
         "max_drawdown": round(float(dd.min()), 2) if not dd.empty else 0.0,
