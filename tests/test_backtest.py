@@ -127,6 +127,7 @@ def test_backtest_enters_on_next_bar_open_not_signal_bar_close():
         {"buy_signal": False, "option_open": 110, "option_close": 120, "option_high": 121, "option_low": 110, "option_rsi": 60},
     ])
     trade = simulate_trade(data, lots=1, lot_size=65, trail_after_second_target=False)
-    assert trade["signal_time"] == data.loc[1, "timestamp"]
+    assert trade["signal_bar_time"] == data.loc[1, "timestamp"]
+    assert trade["signal_time"] == (pd.to_datetime(data.loc[1, "timestamp"], utc=True) + pd.Timedelta(minutes=1)).isoformat()
     assert trade["entry_time"] == data.loc[2, "timestamp"]
     assert trade["entry_price"] == 103
