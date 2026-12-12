@@ -128,6 +128,84 @@ def build_signal_frame(
     return frame
 
 
+
+def collect_rejected_scenarios(
+    scan: pd.DataFrame,
+    *,
+    side: str,
+    strike: float,
+    expiry: str,
+    min_option_premium: float,
+    opposite_rsi_block: float = 60.0,
+    max_samples: int = 50,
+) -> list[dict]:
+    """Explain why a selected-contract setup was rejected, including next-open premium gaps."""
+    if scan.empty:
+        return []
+    rejected: list[dict] = []
+
+    def add(row: pd.Series, reason_code: str, reason: str, **fields):
+        if len(rejected) >= max_samples:
+            return
+        rejected.append({
+            "timestamp": str(row.get("timestamp")),
+            "side": side,
+            "strike": float(strike),
+            "expiry": str(expiry),
+            "reason_code": reason_code,
+            "reason": reason,
+            **fields,
+        })
+
+    for _, row in scan[scan["rsi_30_reclaim_blocked"]].head(max_samples).iterrows():
+        add(
+            row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
+            f"{side} option RSI touched/reclaimed 30 while the opposite-side RSI was at/above {opposite_rsi_block}.",
+            selected_option_rsi=float(row["option_rsi"]),
+            opposite_option_rsi=float(row["opposite_option_rsi"]),
+        )
+
+    missing = scan[scan["opposite_rsi_missing_signal"]]
+    for _, row in missing.head(max_samples - len(rejected)).iterrows():
+        add(
+            row, "OPPOSITE_SIDE_DATA_UNAVAILABLE",
+            "Same-strike, same-expiry opposite CE/PE RSI data is unavailable; entry was blocked.",
+        )
+
+    veto = scan[scan["opposite_rsi_rejected_signal"] & ~scan["rsi_30_reclaim_blocked"]]
+    for _, row in veto.head(max_samples - len(rejected)).iterrows():
+        add(
+            row, "OPPOSITE_SIDE_RSI_60_VETO",
+            f"{side} candidate was rejected because the opposite-side RSI was at/above {opposite_rsi_block}.",
+            selected_option_rsi=float(row["option_rsi"]),
+            opposite_option_rsi=float(row["opposite_option_rsi"]),
+        )
+
+    for _, row in scan[scan["premium_rejected_signal"]].head(max_samples - len(rejected)).iterrows():
+        add(
+            row, "SIGNAL_PREMIUM_BELOW_FLOOR",
+            f"Signal candle premium was below ₹{min_option_premium:.2f}; the next-open entry is checked separately.",
+            option_premium=float(row["option_close"]),
+            minimum_option_premium=float(min_option_premium),
+        )
+
+    candidates = scan[scan["buy_signal"]]
+    for idx, row in candidates.iterrows():
+        entry_idx = int(idx) + 1
+        if entry_idx >= len(scan) or len(rejected) >= max_samples:
+            continue
+        entry_open = float(scan.loc[entry_idx, "option_open"])
+        if entry_open < min_option_premium:
+            entry_row = scan.loc[entry_idx]
+            add(
+                entry_row, "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
+                f"Next-candle entry open ₹{entry_open:.2f} was below ₹{min_option_premium:.2f}; order rejected.",
+                option_premium=entry_open,
+                minimum_option_premium=float(min_option_premium),
+            )
+    return rejected
+
+
 def simulate_trade(
     frame: pd.DataFrame,
     *,
