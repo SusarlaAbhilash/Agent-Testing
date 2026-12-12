@@ -33,7 +33,7 @@ def _tv_rsi(close: pd.Series, period: int = 14) -> pd.Series:
     return rsi(close, period)
 
 
-def _spot_context(spot: pd.DataFrame) -> pd.DataFrame:
+def _spot_context(spot: pd.DataFrame, trade_date: str | None = None) -> pd.DataFrame:
     """NIFTY RSI context for display only; it never gates CE/PE option entries."""
     frame = _as_datetime(spot)
     frame["rsi1m"] = _tv_rsi(frame["close"], 14)
@@ -226,7 +226,7 @@ def _simulate_option(frame: pd.DataFrame, side: str) -> tuple[list[dict], list[d
     return markers, trades, stop_line
 
 
-def _build_option_chart(option: pd.DataFrame, opposite: pd.DataFrame, side: str) -> dict:
+def _build_option_chart(option: pd.DataFrame, opposite: pd.DataFrame, side: str, trade_date: str) -> dict:
     frame = _option_frame(option)
     opposite_frame = _option_frame(opposite)[["timestamp", "rsi"]].rename(columns={"rsi": "opposite_rsi"}) if opposite is not None and not opposite.empty else pd.DataFrame(columns=["timestamp", "opposite_rsi"])
     if not opposite_frame.empty:
@@ -250,6 +250,10 @@ def _build_option_chart(option: pd.DataFrame, opposite: pd.DataFrame, side: str)
         frame["rsi_reclaim"] & frame["green_candle"] & frame["opposite_rsi_allowed"]
     ).fillna(False)
 
+    # RSI is calculated on full instrument history first; only then is the
+    # selected session sliced for display and one-day replay.
+    local_date = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+    frame = frame.loc[local_date == trade_date].reset_index(drop=True)
     markers, trades, stop_line = _simulate_option(frame, side)
     frame["stop_price"] = stop_line
     candles = []
@@ -303,9 +307,9 @@ def build_manual_testing_session(
     if str(ce_contract["expiry"])[:10] != str(pe_contract["expiry"])[:10]:
         raise ValueError("The selected CE and PE must have the same expiry for paired RSI checking.")
 
-    spot_context = _spot_context(spot)
-    ce_chart = _build_option_chart(ce, pe, "CE")
-    pe_chart = _build_option_chart(pe, ce, "PE")
+    spot_context = _spot_context(spot, trade_date)
+    ce_chart = _build_option_chart(ce, pe, "CE", trade_date)
+    pe_chart = _build_option_chart(pe, ce, "PE", trade_date)
 
     nifty_candles = []
     for row in spot_context.to_dict("records"):
