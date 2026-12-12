@@ -1,0 +1,1041 @@
+{
+  "started_at": "2026-11-26T09:27:36",
+  "settings": {
+    "access_token": "***set***",
+    "api_key": "",
+    "api_secret": "",
+    "redirect_uri": "http://127.0.0.1:5000/callback",
+    "token_file": "C:\\Users\\susar\\Downloads\\nifty_options_downloader 1 min\\nifty_options_downloader\\access_token.txt",
+    "underlying_key": "NSE_INDEX|Nifty 50",
+    "months": 12,
+    "end_date": null,
+    "interval_minutes": 1,
+    "strikes_each_side": 10,
+    "strike_step": 50,
+    "expiry_mode": "nearest",
+    "lookback_days": 0,
+    "max_expiry_gap_days": 9,
+    "exclude_unverified_days": true,
+    "spot_extra_intervals": [
+      1
+    ],
+    "option_extra_intervals": [],
+    "futures": true,
+    "futures_interval_minutes": 1,
+    "max_futures_gap_days": 40,
+    "recent_refetch_days": 3,
+    "output_dir": "C:\\Users\\susar\\Downloads\\nifty_options_downloader 1 min\\nifty_options_downloader\\output_1m",
+    "cache_dir": "C:\\Users\\susar\\Downloads\\nifty_options_downloader 1 min\\nifty_options_downloader\\cache",
+    "max_per_second": 20,
+    "max_per_minute": 400,
+    "max_per_30min": 1800,
+    "max_retries": 6,
+    "timeout": 30,
+    "active_chunk_days": 28,
+    "expired_chunk_days": 28,
+    "config_path": "C:\\Users\\susar\\Downloads\\nifty_options_downloader 1 min\\nifty_options_downloader\\config.ini",
+    "start": "2025-11-26",
+    "end": "2026-11-25"
+  },
+  "preflight": {
+    "generated_at": "2026-11-26T09:27:35",
+    "requested_period": {
+      "start": "2025-11-26",
+      "end": "2026-11-25",
+      "months": 12
+    },
+    "checks": {
+      "auth_and_v3_historical": {
+        "ok": true,
+        "candles_last_7_days": 1500
+      },
+      "v3_range_limit": {
+        "documented": "1 month per request for 1-15 minute intervals",
+        "tests": [
+          {
+            "span_days": 28,
+            "ok": true,
+            "candles": 6820
+          },
+          {
+            "span_days": 45,
+            "ok": false,
+            "error": "UDAPI1148: Invalid date range",
+            "note": "rejection confirms the 1-month limit"
+          }
+        ],
+        "chunk_days_used": 28
+      },
+      "expired_expiries_api": {
+        "ok": true,
+        "plus_subscription": "verified (API responded)",
+        "total_expiries_returned": 113,
+        "earliest": "2024-10-03",
+        "latest": "2026-11-23",
+        "expiries_in_requested_period": 52,
+        "documented_limit": "Upstox docs: up to six months of historical expiries"
+      },
+      "active_option_contracts": {
+        "ok": true,
+        "contracts": 2134,
+        "expiries": [
+          "2026-12-01",
+          "2026-12-08",
+          "2026-12-15",
+          "2026-12-22",
+          "2026-12-29",
+          "2027-01-25",
+          "2027-02-23",
+          "2027-03-30"
+        ]
+      },
+      "expired_candles": {
+        "expiry": "2026-11-23",
+        "probe_contract": "NIFTY 25800 CE 23 NOV 26",
+        "instrument_key": "NSE_FO|64489|23-11-2026",
+        "range_probe": {
+          "documented": "not documented",
+          "tests": [
+            {
+              "span_days": 28,
+              "ok": true,
+              "candles": 6631
+            }
+          ],
+          "chunk_days_used": 28
+        },
+        "ok": true
+      }
+    },
+    "blocking_errors": [],
+    "coverage_warnings": [],
+    "ok_to_download": true,
+    "effective_chunk_days": {
+      "active": 28,
+      "expired": 28
+    }
+  },
+  "spot": {
+    "candles": 92320,
+    "trading_days": 247,
+    "first": "2025-11-26T09:15:00+05:30",
+    "last": "2026-11-25T15:29:00+05:30",
+    "expected_candles_per_full_day": 375,
+    "days_with_fewer_candles": [
+      "2026-11-08"
+    ],
+    "weekdays_without_spot_data": [
+      "2025-12-25",
+      "2026-01-15",
+      "2026-01-26",
+      "2026-03-03",
+      "2026-03-26",
+      "2026-03-31",
+      "2026-04-03",
+      "2026-04-14",
+      "2026-05-01",
+      "2026-05-28",
+      "2026-06-26",
+      "2026-09-14",
+      "2026-10-02",
+      "2026-10-20",
+      "2026-11-10",
+      "2026-11-24"
+    ],
+    "note": "weekdays without data are usually exchange holidays; verify against NSE calendar"
+  },
+  "expiry_catalog": {
+    "expired_api_available": true,
+    "expired_expiries_listed": 113,
+    "expired_earliest": "2024-10-03",
+    "verified_expiries": [
+      {
+        "expiry": "2025-11-25",
+        "source": "expired",
+        "type": "anchor/unknown",
+        "contracts": 0
+      },
+      {
+        "expiry": "2025-12-02",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 170
+      },
+      {
+        "expiry": "2025-12-09",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 170
+      },
+      {
+        "expiry": "2025-12-16",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 162
+      },
+      {
+        "expiry": "2025-12-23",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 160
+      },
+      {
+        "expiry": "2025-12-30",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 232
+      },
+      {
+        "expiry": "2026-01-06",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 166
+      },
+      {
+        "expiry": "2026-01-13",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 168
+      },
+      {
+        "expiry": "2026-01-20",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 172
+      },
+      {
+        "expiry": "2026-01-27",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 194
+      },
+      {
+        "expiry": "2026-02-03",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 202
+      },
+      {
+        "expiry": "2026-02-10",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 196
+      },
+      {
+        "expiry": "2026-02-17",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 186
+      },
+      {
+        "expiry": "2026-02-24",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 202
+      },
+      {
+        "expiry": "2026-03-02",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 186
+      },
+      {
+        "expiry": "2026-03-10",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 252
+      },
+      {
+        "expiry": "2026-03-17",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 272
+      },
+      {
+        "expiry": "2026-03-24",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 284
+      },
+      {
+        "expiry": "2026-03-30",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 316
+      },
+      {
+        "expiry": "2026-04-07",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 262
+      },
+      {
+        "expiry": "2026-04-13",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 244
+      },
+      {
+        "expiry": "2026-04-21",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 260
+      },
+      {
+        "expiry": "2026-04-28",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 306
+      },
+      {
+        "expiry": "2026-05-05",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 260
+      },
+      {
+        "expiry": "2026-05-12",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 216
+      },
+      {
+        "expiry": "2026-05-19",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 220
+      },
+      {
+        "expiry": "2026-05-26",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 288
+      },
+      {
+        "expiry": "2026-06-02",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 212
+      },
+      {
+        "expiry": "2026-06-09",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 202
+      },
+      {
+        "expiry": "2026-06-16",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 206
+      },
+      {
+        "expiry": "2026-06-23",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 206
+      },
+      {
+        "expiry": "2026-06-30",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 293
+      },
+      {
+        "expiry": "2026-07-07",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 200
+      },
+      {
+        "expiry": "2026-07-14",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 198
+      },
+      {
+        "expiry": "2026-07-21",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 186
+      },
+      {
+        "expiry": "2026-07-28",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 210
+      },
+      {
+        "expiry": "2026-08-04",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 226
+      },
+      {
+        "expiry": "2026-08-11",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 226
+      },
+      {
+        "expiry": "2026-08-18",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 210
+      },
+      {
+        "expiry": "2026-08-25",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 242
+      },
+      {
+        "expiry": "2026-09-01",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 210
+      },
+      {
+        "expiry": "2026-09-08",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 176
+      },
+      {
+        "expiry": "2026-09-15",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 184
+      },
+      {
+        "expiry": "2026-09-22",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 192
+      },
+      {
+        "expiry": "2026-09-29",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 288
+      },
+      {
+        "expiry": "2026-10-06",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 232
+      },
+      {
+        "expiry": "2026-10-13",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 216
+      },
+      {
+        "expiry": "2026-10-19",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 208
+      },
+      {
+        "expiry": "2026-10-27",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 288
+      },
+      {
+        "expiry": "2026-11-03",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 228
+      },
+      {
+        "expiry": "2026-11-09",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 294
+      },
+      {
+        "expiry": "2026-11-17",
+        "source": "expired",
+        "type": "weekly",
+        "contracts": 284
+      },
+      {
+        "expiry": "2026-11-23",
+        "source": "expired",
+        "type": "monthly",
+        "contracts": 316
+      },
+      {
+        "expiry": "2026-12-01",
+        "source": "active",
+        "type": "weekly",
+        "contracts": 298
+      },
+      {
+        "expiry": "2026-12-08",
+        "source": "active",
+        "type": "weekly",
+        "contracts": 250
+      },
+      {
+        "expiry": "2026-12-15",
+        "source": "active",
+        "type": "weekly",
+        "contracts": 218
+      },
+      {
+        "expiry": "2026-12-22",
+        "source": "active",
+        "type": "weekly",
+        "contracts": 218
+      },
+      {
+        "expiry": "2026-12-29",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 360
+      },
+      {
+        "expiry": "2027-01-25",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 294
+      },
+      {
+        "expiry": "2027-02-23",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 188
+      },
+      {
+        "expiry": "2027-03-30",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 26
+      },
+      {
+        "expiry": "2027-06-29",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 28
+      },
+      {
+        "expiry": "2027-09-28",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 26
+      },
+      {
+        "expiry": "2027-12-28",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 35
+      },
+      {
+        "expiry": "2028-06-27",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 27
+      },
+      {
+        "expiry": "2028-12-26",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 32
+      },
+      {
+        "expiry": "2029-06-26",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 27
+      },
+      {
+        "expiry": "2029-12-24",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 29
+      },
+      {
+        "expiry": "2030-06-25",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 26
+      },
+      {
+        "expiry": "2030-12-31",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 26
+      },
+      {
+        "expiry": "2031-06-24",
+        "source": "active",
+        "type": "monthly",
+        "contracts": 26
+      }
+    ],
+    "failed_expiries": [],
+    "suspicious_gaps": [
+      {
+        "from": "2026-12-29",
+        "to": "2027-01-25",
+        "days": 27
+      },
+      {
+        "from": "2027-01-25",
+        "to": "2027-02-23",
+        "days": 29
+      },
+      {
+        "from": "2027-02-23",
+        "to": "2027-03-30",
+        "days": 35
+      },
+      {
+        "from": "2027-03-30",
+        "to": "2027-06-29",
+        "days": 91
+      },
+      {
+        "from": "2027-06-29",
+        "to": "2027-09-28",
+        "days": 91
+      },
+      {
+        "from": "2027-09-28",
+        "to": "2027-12-28",
+        "days": 91
+      },
+      {
+        "from": "2027-12-28",
+        "to": "2028-06-27",
+        "days": 182
+      },
+      {
+        "from": "2028-06-27",
+        "to": "2028-12-26",
+        "days": 182
+      },
+      {
+        "from": "2028-12-26",
+        "to": "2029-06-26",
+        "days": 182
+      },
+      {
+        "from": "2029-06-26",
+        "to": "2029-12-24",
+        "days": 181
+      },
+      {
+        "from": "2029-12-24",
+        "to": "2030-06-25",
+        "days": 183
+      },
+      {
+        "from": "2030-06-25",
+        "to": "2030-12-31",
+        "days": 189
+      },
+      {
+        "from": "2030-12-31",
+        "to": "2031-06-24",
+        "days": 175
+      }
+    ]
+  },
+  "mapping_notes": [],
+  "finished_at": "2026-11-26T10:01:48",
+  "elapsed_seconds": 2051.8,
+  "requested_period": {
+    "start": "2025-11-26",
+    "end": "2026-11-25"
+  },
+  "options_coverage": {
+    "trading_days_in_spot": 247,
+    "trading_days_with_option_contracts": 247,
+    "first_covered_day": "2025-11-26",
+    "last_covered_day": "2026-11-25",
+    "uncovered_trading_days": []
+  },
+  "contracts": {
+    "planned": 3210,
+    "with_candles": 3210,
+    "status_counts": {
+      "ok": 3210
+    },
+    "by_expiry": [
+      {
+        "expiry": "2025-12-02",
+        "contracts": 62,
+        "candles": 86995
+      },
+      {
+        "expiry": "2025-12-09",
+        "contracts": 54,
+        "candles": 80985
+      },
+      {
+        "expiry": "2025-12-16",
+        "contracts": 50,
+        "candles": 80246
+      },
+      {
+        "expiry": "2025-12-23",
+        "contracts": 60,
+        "candles": 80998
+      },
+      {
+        "expiry": "2025-12-30",
+        "contracts": 50,
+        "candles": 62998
+      },
+      {
+        "expiry": "2026-01-06",
+        "contracts": 58,
+        "candles": 80990
+      },
+      {
+        "expiry": "2026-01-13",
+        "contracts": 62,
+        "candles": 83250
+      },
+      {
+        "expiry": "2026-01-20",
+        "contracts": 46,
+        "candles": 63750
+      },
+      {
+        "expiry": "2026-01-27",
+        "contracts": 54,
+        "candles": 68999
+      },
+      {
+        "expiry": "2026-02-03",
+        "contracts": 102,
+        "candles": 100352
+      },
+      {
+        "expiry": "2026-02-10",
+        "contracts": 54,
+        "candles": 81748
+      },
+      {
+        "expiry": "2026-02-17",
+        "contracts": 66,
+        "candles": 84000
+      },
+      {
+        "expiry": "2026-02-24",
+        "contracts": 60,
+        "candles": 85499
+      },
+      {
+        "expiry": "2026-03-02",
+        "contracts": 78,
+        "candles": 63691
+      },
+      {
+        "expiry": "2026-03-10",
+        "contracts": 74,
+        "candles": 92246
+      },
+      {
+        "expiry": "2026-03-17",
+        "contracts": 88,
+        "candles": 85500
+      },
+      {
+        "expiry": "2026-03-24",
+        "contracts": 76,
+        "candles": 80249
+      },
+      {
+        "expiry": "2026-03-30",
+        "contracts": 66,
+        "candles": 48750
+      },
+      {
+        "expiry": "2026-04-07",
+        "contracts": 62,
+        "candles": 70499
+      },
+      {
+        "expiry": "2026-04-13",
+        "contracts": 54,
+        "candles": 64497
+      },
+      {
+        "expiry": "2026-04-21",
+        "contracts": 52,
+        "candles": 86999
+      },
+      {
+        "expiry": "2026-04-28",
+        "contracts": 62,
+        "candles": 80250
+      },
+      {
+        "expiry": "2026-05-05",
+        "contracts": 46,
+        "candles": 63750
+      },
+      {
+        "expiry": "2026-05-12",
+        "contracts": 70,
+        "candles": 83997
+      },
+      {
+        "expiry": "2026-05-19",
+        "contracts": 58,
+        "candles": 86247
+      },
+      {
+        "expiry": "2026-05-26",
+        "contracts": 64,
+        "candles": 84744
+      },
+      {
+        "expiry": "2026-06-02",
+        "contracts": 68,
+        "candles": 62999
+      },
+      {
+        "expiry": "2026-06-09",
+        "contracts": 58,
+        "candles": 85500
+      },
+      {
+        "expiry": "2026-06-16",
+        "contracts": 78,
+        "candles": 82500
+      },
+      {
+        "expiry": "2026-06-23",
+        "contracts": 46,
+        "candles": 80250
+      },
+      {
+        "expiry": "2026-06-30",
+        "contracts": 56,
+        "candles": 64499
+      },
+      {
+        "expiry": "2026-07-07",
+        "contracts": 64,
+        "candles": 81749
+      },
+      {
+        "expiry": "2026-07-14",
+        "contracts": 54,
+        "candles": 81750
+      },
+      {
+        "expiry": "2026-07-21",
+        "contracts": 46,
+        "candles": 78749
+      },
+      {
+        "expiry": "2026-07-28",
+        "contracts": 62,
+        "candles": 83997
+      },
+      {
+        "expiry": "2026-08-04",
+        "contracts": 62,
+        "candles": 79580
+      },
+      {
+        "expiry": "2026-08-11",
+        "contracts": 46,
+        "candles": 81619
+      },
+      {
+        "expiry": "2026-08-18",
+        "contracts": 52,
+        "candles": 80847
+      },
+      {
+        "expiry": "2026-08-25",
+        "contracts": 48,
+        "candles": 84700
+      },
+      {
+        "expiry": "2026-09-01",
+        "contracts": 52,
+        "candles": 80847
+      },
+      {
+        "expiry": "2026-09-08",
+        "contracts": 52,
+        "candles": 84672
+      },
+      {
+        "expiry": "2026-09-15",
+        "contracts": 56,
+        "candles": 69283
+      },
+      {
+        "expiry": "2026-09-22",
+        "contracts": 52,
+        "candles": 80850
+      },
+      {
+        "expiry": "2026-09-29",
+        "contracts": 66,
+        "candles": 80844
+      },
+      {
+        "expiry": "2026-10-06",
+        "contracts": 46,
+        "candles": 66220
+      },
+      {
+        "expiry": "2026-10-13",
+        "contracts": 58,
+        "candles": 89307
+      },
+      {
+        "expiry": "2026-10-19",
+        "contracts": 62,
+        "candles": 65447
+      },
+      {
+        "expiry": "2026-10-27",
+        "contracts": 62,
+        "candles": 85470
+      },
+      {
+        "expiry": "2026-11-03",
+        "contracts": 78,
+        "candles": 80847
+      },
+      {
+        "expiry": "2026-11-09",
+        "contracts": 96,
+        "candles": 68037
+      },
+      {
+        "expiry": "2026-11-17",
+        "contracts": 48,
+        "candles": 85469
+      },
+      {
+        "expiry": "2026-11-23",
+        "contracts": 72,
+        "candles": 66219
+      },
+      {
+        "expiry": "2026-12-01",
+        "contracts": 42,
+        "candles": 16170
+      }
+    ]
+  },
+  "candles": {
+    "spot": 92320,
+    "options": 4080650,
+    "options_duplicates_removed": 0,
+    "extra_spot_intervals": {},
+    "extra_option_intervals": {}
+  },
+  "futures": {
+    "enabled": true,
+    "interval_minutes": 1,
+    "futures_expiries": [
+      {
+        "expiry": "2025-12-30",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 30 DEC 25"
+      },
+      {
+        "expiry": "2026-01-27",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 27 JAN 26"
+      },
+      {
+        "expiry": "2026-02-24",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 24 FEB 26"
+      },
+      {
+        "expiry": "2026-03-30",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 30 MAR 26"
+      },
+      {
+        "expiry": "2026-04-28",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 28 APR 26"
+      },
+      {
+        "expiry": "2026-05-26",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 26 MAY 26"
+      },
+      {
+        "expiry": "2026-06-30",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 30 JUN 26"
+      },
+      {
+        "expiry": "2026-07-28",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 28 JUL 26"
+      },
+      {
+        "expiry": "2026-08-25",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 25 AUG 26"
+      },
+      {
+        "expiry": "2026-09-29",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 29 SEP 26"
+      },
+      {
+        "expiry": "2026-10-27",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 27 OCT 26"
+      },
+      {
+        "expiry": "2026-11-23",
+        "source": "expired",
+        "trading_symbol": "NIFTY FUT 23 NOV 26"
+      },
+      {
+        "expiry": "2026-12-29",
+        "source": "active",
+        "trading_symbol": "NIFTY FUT 29 DEC 26"
+      },
+      {
+        "expiry": "2027-01-25",
+        "source": "active",
+        "trading_symbol": "NIFTY FUT 25 JAN 27"
+      },
+      {
+        "expiry": "2027-02-23",
+        "source": "active",
+        "trading_symbol": "NIFTY FUT 23 FEB 27"
+      }
+    ],
+    "suspicious_gaps": [],
+    "file": "NIFTY_fut_1m.csv",
+    "candles": 93110,
+    "contracts": 13,
+    "days_mapped": 247,
+    "days_unmapped": [],
+    "roll_rule": "near-month = nearest futures expiry on/after the trading day (rolls the day after expiry)"
+  },
+  "failures": {
+    "total": 0,
+    "by_reason": {}
+  },
+  "api": {
+    "requests": 3303,
+    "retries": 0
+  },
+  "warnings": [],
+  "data_integrity": "All rows come directly from Upstox API responses. Missing data is reported, never interpolated or fabricated."
+}
