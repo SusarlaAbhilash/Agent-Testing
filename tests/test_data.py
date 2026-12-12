@@ -31,9 +31,9 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
         {"timestamp": ts2, "instrument_key": "NSE_FO|111|28-05-2026", "open": 103, "high": 108, "low": 101, "close": 106, "volume": 1200, "oi": 12500},
     ])
     write_csv(manifest, [
-        {"instrument_key": "NSE_FO|111|28-05-2026", "trading_symbol": "NIFTY 25000 CE 28 MAY 26", "strike_price": 25000, "option_type": "CE", "expiry": "2026-05-28", "lot_size": 65},
-        {"instrument_key": "NSE_FO|112|28-05-2026", "trading_symbol": "NIFTY 25000 PE 28 MAY 26", "strike_price": 25000, "option_type": "PE", "expiry": "2026-05-28", "lot_size": 65},
-        {"instrument_key": "NSE_FO|113|28-05-2026", "trading_symbol": "NIFTY 25100 CE 28 MAY 26", "strike_price": 25100, "option_type": "CE", "expiry": "2026-05-28", "lot_size": 65},
+        {"instrument_key": "NSE_FO|111|28-05-2026", "trading_symbol": "NIFTY 25000 CE 28 MAY 26", "strike_price": 25000, "option_type": "CE", "expiry": "2026-05-28", "lot_size": 65, "candles": 373, "first_timestamp": "2025-11-26T09:17:00+05:30", "last_timestamp": "2026-11-25T15:29:00+05:30"},
+        {"instrument_key": "NSE_FO|112|28-05-2026", "trading_symbol": "NIFTY 25000 PE 28 MAY 26", "strike_price": 25000, "option_type": "PE", "expiry": "2026-05-28", "lot_size": 65, "candles": 375, "first_timestamp": "2025-11-26T09:15:00+05:30", "last_timestamp": "2026-11-25T15:29:00+05:30"},
+        {"instrument_key": "NSE_FO|113|28-05-2026", "trading_symbol": "NIFTY 25100 CE 28 MAY 26", "strike_price": 25100, "option_type": "CE", "expiry": "2026-05-28", "lot_size": 65, "candles": 0, "first_timestamp": "", "last_timestamp": ""},
     ])
     write_csv(mapping, [{"trade_date": d1, "contracts_expected": 4}, {"trade_date": d2, "contracts_expected": 4}])
 
@@ -54,6 +54,13 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     assert [c["instrument_key"] for c in pe_d1] == ["NSE_FO|112|28-05-2026"]
     assert [c["instrument_key"] for c in ce_d2] == ["NSE_FO|111|28-05-2026"]
     assert all(c["strike"] != 25100 for c in ce_d1 + ce_d2)
+    # Manifest timestamps span the full download period; selector timestamps
+    # must come from actual option candles for the selected trading date.
+    assert ce_d1[0]["first_timestamp"] == ts1
+    assert ce_d1[0]["last_timestamp"] == ts1
+    assert ce_d2[0]["first_timestamp"] == ts2
+    assert ce_d2[0]["last_timestamp"] == ts2
+    assert ce_d1[0]["candle_count"] == 1
     option_rows = catalog.option_candles(d1, "NSE_FO|111|28-05-2026")
     assert len(option_rows) == 1
     assert option_rows[0]["close"] == 103
