@@ -158,6 +158,7 @@ async function runRange(){
    profitFactor:result.profit_factor,maxDrawdown:result.max_drawdown,
    averageMFE:result.average_mfe_points,averageMAE:result.average_mae_points,
    parameters:result.parameters,trades:result.trades,skipped:result.skipped,
+   rejectionCounts:result.rejection_counts,rejectedScenarios:result.rejected_scenarios,
    limitations:result.limitations
   };
   el('rangeResult').textContent=JSON.stringify(summary,null,2);
