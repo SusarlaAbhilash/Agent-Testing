@@ -226,8 +226,8 @@ function renderSingleReplay(d){
  const tableTrade=Object.assign({},t,{trade_date:d.trade_date,trading_symbol:d.trading_symbol||t.trading_symbol,strike:d.strike??t.strike,expiry:d.expiry??t.expiry});
  return '<div class="result-view">'+resultHeading("Single-contract replay",(d.trading_symbol||t.trading_symbol||"Selected contract")+" · "+(d.trade_date||t.trade_date||""),"COMPLETED")+
   renderKpis([
-   {label:"Net P&amp;L",value:fmtMoney(t.net_pnl),tone:pnlTone(t.net_pnl)},
-   {label:"Gross P&amp;L",value:fmtMoney(t.gross_pnl),tone:pnlTone(t.gross_pnl)},
+   {label:"Net P&L",value:fmtMoney(t.net_pnl),tone:pnlTone(t.net_pnl)},
+   {label:"Gross P&L",value:fmtMoney(t.gross_pnl),tone:pnlTone(t.gross_pnl)},
    {label:"Entry price",value:fmtMoney(t.entry_price)},
    {label:"Exit reason",value:humanize(t.exit_reason)},
    {label:"Quantity",value:fmtNum(t.quantity,0)},
@@ -246,8 +246,8 @@ function renderRangeDashboard(r){
  const trades=r.trades||[];
  return '<div class="result-view">'+resultHeading("Date-range backtest",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
   renderKpis([
-   {label:"Net P&amp;L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
-   {label:"Gross P&amp;L",value:fmtMoney(r.gross_pnl),tone:pnlTone(r.gross_pnl)},
+   {label:"Net P&L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
+   {label:"Gross P&L",value:fmtMoney(r.gross_pnl),tone:pnlTone(r.gross_pnl)},
    {label:"Trades",value:fmtNum(r.trades_count,0)},
    {label:"Win rate",value:fmtNum(r.win_rate_pct)+"%"},
    {label:"Profit factor",value:fmtNum(r.profit_factor,3)},
@@ -268,8 +268,8 @@ function renderAutoDashboard(r){
  const params=Object.assign({},r.parameters||{},{min_option_premium:r.min_option_premium,opposite_rsi_block:r.opposite_rsi_block,breakeven_rsi:r.breakeven_rsi,exit_rsi:r.exit_rsi});
  return '<div class="result-view">'+resultHeading("Automatic mapped-strike scan",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
   renderKpis([
-   {label:"Net P&amp;L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
-   {label:"Gross P&amp;L",value:fmtMoney(r.gross_pnl),tone:pnlTone(r.gross_pnl)},
+   {label:"Net P&L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
+   {label:"Gross P&L",value:fmtMoney(r.gross_pnl),tone:pnlTone(r.gross_pnl)},
    {label:"Trades selected",value:fmtNum(r.trades_count,0)},
    {label:"Win rate",value:fmtNum(r.win_rate_pct)+"%"},
    {label:"Scanned contracts",value:fmtNum(r.scanned_contracts,0)},
@@ -301,7 +301,7 @@ function renderWalkForwardDashboard(r){
  })));
  return '<div class="result-view">'+resultHeading("Rolling walk-forward research",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
   renderKpis([
-   {label:"Out-of-sample net P&amp;L",value:fmtMoney(r.out_of_sample_net_pnl),tone:pnlTone(r.out_of_sample_net_pnl)},
+   {label:"Out-of-sample net P&L",value:fmtMoney(r.out_of_sample_net_pnl),tone:pnlTone(r.out_of_sample_net_pnl)},
    {label:"Out-of-sample trades",value:fmtNum(r.out_of_sample_trades,0)},
    {label:"Win rate",value:fmtNum(r.out_of_sample_win_rate_pct)+"%"},
    {label:"Profit factor",value:fmtNum(r.out_of_sample_profit_factor,3)},
