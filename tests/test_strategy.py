@@ -93,3 +93,13 @@ def test_analysis_rejects_option_rsi_30_reclaim_when_opposite_side_rsi_is_60_plu
     assert result.action == "NO_TRADE"
     assert result.opposite_rsi_veto is True
     assert any("opposite-side option RSI" in reason for reason in result.reasons)
+
+
+
+def test_analysis_blocks_entry_when_paired_option_rsi_is_unavailable():
+    spot = candles(120)
+    option = candles(120)
+    result = analyze_latest(spot, option, "CE")
+    assert result.action == "NO_TRADE"
+    assert result.opposite_rsi_available is False
+    assert any("opposite CE/PE RSI data is unavailable" in reason for reason in result.reasons)
