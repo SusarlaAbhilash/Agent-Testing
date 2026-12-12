@@ -184,6 +184,30 @@ class DataCatalog:
         return frame.astype(object).where(pd.notna(frame), None).to_dict("records")
 
 
+    def option_candles_history(self, trade_date: str, instrument_key: str) -> pd.DataFrame:
+        """Load one contract's continuous history through the selected date for non-resetting RSI."""
+        cols = self._columns()
+        key, ts = self._ident(cols["instrument_key"]), self._ident(cols["timestamp"])
+        date_expr = self._ident(cols["trade_date"]) if "trade_date" in cols else f"SUBSTR(CAST({ts} AS VARCHAR),1,10)"
+        selected = [f"CAST({ts} AS VARCHAR) AS timestamp"]
+        for name in ("open", "high", "low", "close", "volume", "oi"):
+            selected.append(
+                f"TRY_CAST({self._ident(cols[name])} AS DOUBLE) AS {name}"
+                if name in cols else f"NULL::DOUBLE AS {name}"
+            )
+        sql = (
+            f"SELECT {', '.join(selected)} FROM option_source "
+            f"WHERE CAST({key} AS VARCHAR)=? AND CAST({date_expr} AS VARCHAR)<=? ORDER BY {ts}"
+        )
+        return self._db().execute(sql, [instrument_key, trade_date]).fetchdf()
+
+    def spot_candles_history(self, trade_date: str) -> pd.DataFrame:
+        """Load NIFTY spot history through a selected date; RSI is calculated before chart-day filtering."""
+        frame = self.spot[self.spot["trade_date"] <= trade_date].copy()
+        frame["timestamp"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").astype(str)
+        columns = ["timestamp", "open", "high", "low", "close", "volume"]
+        return frame[columns].reset_index(drop=True)
+
     def option_day_candles(self, trade_date: str) -> pd.DataFrame:
         """Load all actual option candles for one session from Parquet or CSV."""
         cols = self._columns()
