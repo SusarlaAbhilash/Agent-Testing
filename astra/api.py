@@ -96,8 +96,43 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
     option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
     if spot.empty or option.empty: raise HTTPException(status_code=404, detail="Spot or option candles are unavailable for this selection.")
     signal = analyze_latest(spot, option, side)
-    return {"signal": signal.to_dict(), "data_capabilities": {"spot_1m": True, "option_ohlcv_oi": True,
-        "basis_adjusted_futures_vwap_proxy": True, "historical_bid_ask": False, "historical_iv": False, "historical_greeks": False}}
+    selected = next(
+        (item for item in catalog.available_contracts(trade_date.isoformat(), side)
+         if item["instrument_key"] == instrument_key),
+        None,
+    )
+    chain_context = None
+    selected_pair = None
+    if selected is not None and not spot.empty:
+        chain_context = catalog.option_chain_snapshot(
+            trade_date.isoformat(),
+            str(spot["timestamp"].iloc[-1]),
+            str(selected["expiry"])[:10],
+        )
+        same_strike = [
+            item for item in chain_context.get("contracts", [])
+            if abs(float(item["strike"]) - float(selected["strike"])) < 0.01
+        ]
+        selected_pair = {
+            "selected_contract": next((x for x in same_strike if x["instrument_key"] == instrument_key), None),
+            "opposite_side_same_strike": next(
+                (x for x in same_strike if x["option_type"] != side),
+                None,
+            ),
+        }
+    return {
+        "signal": signal.to_dict(),
+        "option_chain_context": chain_context,
+        "selected_strike_pair": selected_pair,
+        "data_capabilities": {
+            "spot_1m": True,
+            "option_ohlcv_oi": True,
+            "basis_adjusted_futures_vwap_proxy": True,
+            "historical_bid_ask": False,
+            "historical_iv": False,
+            "historical_greeks": False,
+        },
+    }
 
 @app.get("/api/backtest/contract")
 def contract_backtest(
