@@ -9,10 +9,20 @@ import pandas as pd
 from .indicators import add_option_indicators, add_spot_indicators, resample_spot_5m
 
 
-def build_signal_frame(spot: pd.DataFrame, option: pd.DataFrame, side: str) -> pd.DataFrame:
-    """Vectorized entry scan; 5m indicators are joined only after that candle closes."""
+def build_signal_frame(
+    spot: pd.DataFrame,
+    option: pd.DataFrame,
+    side: str,
+    *,
+    opposite_option: pd.DataFrame | None = None,
+    min_option_premium: float = 130.0,
+    opposite_rsi_block: float = 60.0,
+) -> pd.DataFrame:
+    """Build no-lookahead entry candidates plus explicit rejection diagnostics."""
     if side not in ("CE", "PE"):
         raise ValueError("side must be CE or PE")
+    if min_option_premium < 0 or opposite_rsi_block <= 0:
+        raise ValueError("Premium floor and opposing RSI threshold must be non-negative/positive")
     if spot.empty or option.empty:
         return pd.DataFrame()
     if spot["timestamp"].duplicated().any() or option["timestamp"].duplicated().any():
@@ -41,6 +51,22 @@ def build_signal_frame(spot: pd.DataFrame, option: pd.DataFrame, side: str) -> p
            "option_volume", "option_oi", "option_ema_9", "option_rsi", "relative_volume", "oi_change", "premium_change"]],
         on="timestamp", how="inner",
     ).sort_values("timestamp").reset_index(drop=True)
+
+    if opposite_option is not None and not opposite_option.empty:
+        opp = add_option_indicators(opposite_option)
+        opp["timestamp"] = pd.to_datetime(opp["timestamp"], utc=True, errors="coerce")
+        opp = opp.dropna(subset=["timestamp"]).sort_values("timestamp")
+        opp = opp[["timestamp", "rsi_option"]].rename(columns={"rsi_option": "opposite_option_rsi"})
+        frame = pd.merge_asof(
+            frame.sort_values("timestamp"),
+            opp,
+            on="timestamp",
+            direction="backward",
+            tolerance=pd.Timedelta(seconds=60),
+        )
+    else:
+        frame["opposite_option_rsi"] = np.nan
+
     if frame.empty:
         return frame
 
@@ -68,7 +94,12 @@ def build_signal_frame(spot: pd.DataFrame, option: pd.DataFrame, side: str) -> p
         trend, breakout = bearish, frame["close"] < prior_low
         rsi_ok = (frame["rsi_1m"] <= 45) & (frame["rsi_5m"] <= 48)
         frame["breakout_level"] = prior_low
-    premium = (frame["option_close"] > frame["option_ema_9"]) & (frame["option_rsi"] >= 50)
+
+    # Entry uses a selected-option RSI reclaim above 30. RSI 50 and 60 are
+    # post-entry management levels, not entry confirmation thresholds.
+    selected_rsi = pd.to_numeric(frame["option_rsi"], errors="coerce")
+    frame["option_rsi_30_reclaim"] = (selected_rsi.shift(1) < 30) & (selected_rsi >= 30)
+    premium_momentum = (frame["option_close"] > frame["option_ema_9"]) & frame["option_rsi_30_reclaim"]
     volume_ok = frame["relative_volume"] >= 1.10
     oi_ok = (frame["oi_change"] > 0) & (frame["premium_change"] > 0) & (frame["option_oi"] > 0)
     regime_ok = pd.Series(np.isin(regime, ["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"]), index=frame.index)
@@ -77,17 +108,35 @@ def build_signal_frame(spot: pd.DataFrame, option: pd.DataFrame, side: str) -> p
     frame["adx_5m_effective"] = adx5
     frame["ema_spread_pct"] = spread
     frame["atr_expansion_ratio"] = atr_ratio
-    frame["buy_signal"] = (regime_ok & trend & breakout & rsi_ok & premium & volume_ok & oi_ok).fillna(False)
+    frame["opposite_rsi_veto"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce") >= opposite_rsi_block
+    frame["rsi_30_reclaim_blocked"] = frame["option_rsi_30_reclaim"] & frame["opposite_rsi_veto"]
+    frame["minimum_premium_ok"] = pd.to_numeric(frame["option_close"], errors="coerce") >= min_option_premium
+    frame["candidate_signal"] = (regime_ok & trend & breakout & rsi_ok & premium_momentum & volume_ok & oi_ok).fillna(False)
+    frame["premium_rejected_signal"] = frame["candidate_signal"] & ~frame["minimum_premium_ok"]
+    frame["opposite_rsi_rejected_signal"] = frame["candidate_signal"] & frame["opposite_rsi_veto"]
+    frame["buy_signal"] = (
+        frame["candidate_signal"] & frame["minimum_premium_ok"] & ~frame["opposite_rsi_veto"]
+    ).fillna(False)
     frame["side"] = side
     return frame
 
 
-def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_pct: float = 20.0,
-                   first_target_points: float = 10.0, second_target_points: float = 20.0,
-                   trail_step_points: float = 5.0, trail_after_second_target: bool = True,
-                   slippage_points_per_side: float = 0.0,
-                   charges_per_lot_round_trip: float = 0.0) -> dict | None:
-    """Two-stage options-buy simulation with next-bar entry and stop-first OHLC handling."""
+def simulate_trade(
+    frame: pd.DataFrame,
+    *,
+    lots: int,
+    lot_size: int,
+    stop_loss_pct: float = 20.0,
+    first_target_points: float = 10.0,
+    second_target_points: float = 20.0,
+    trail_step_points: float = 5.0,
+    trail_after_second_target: bool = True,
+    slippage_points_per_side: float = 0.0,
+    charges_per_lot_round_trip: float = 0.0,
+    breakeven_rsi: float = 50.0,
+    exit_rsi: float = 60.0,
+) -> dict | None:
+    """Two-stage option-buy replay; RSI 50 moves stop to cost, RSI 60 exits."""
     if frame.empty or not frame["buy_signal"].any():
         return None
     if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
@@ -96,9 +145,11 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
         raise ValueError("Invalid target or trailing-step parameters")
     if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0:
         raise ValueError("Slippage and charges cannot be negative")
+    if not 0 < breakeven_rsi < exit_rsi <= 100:
+        raise ValueError("RSI levels must satisfy 0 < breakeven_rsi < exit_rsi <= 100")
 
     signal_idx = int(frame.index[frame["buy_signal"]][0])
-    entry_idx = signal_idx + 1  # Signal uses a completed candle; fill at the next bar open.
+    entry_idx = signal_idx + 1
     if entry_idx >= len(frame):
         return None
     entry_row = frame.loc[entry_idx]
@@ -114,24 +165,25 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
     fills = []
     first_target_hit = False
     trailing_active = False
+    breakeven_triggered = False
+    breakeven_time = None
     exit_idx = len(frame) - 1
     final_reason = "SESSION_END"
 
     for idx in range(entry_idx, len(frame)):
         row = frame.loc[idx]
-        high = float(row["option_high"])
-        low = float(row["option_low"])
-        close = float(row["option_close"])
+        high, low, close = float(row["option_high"]), float(row["option_low"]), float(row["option_close"])
 
-        # A stop that was active before this candle has priority over same-candle targets.
+        # Stops known before this candle are checked first; OHLC cannot reveal intrabar order.
         if remaining and low <= stop:
             fill = stop - slippage_points_per_side
             points_lots += (fill - entry) * remaining
             fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
-                          "reason": "TRAILING_STOP" if trailing_active else "STOP_LOSS"})
+                          "reason": "TRAILING_STOP" if trailing_active else
+                                    "BREAKEVEN_STOP" if breakeven_triggered and stop >= entry else "STOP_LOSS"})
             closed += remaining
             remaining, exit_idx = 0, idx
-            final_reason = "TRAILING_STOP" if trailing_active else "STOP_LOSS"
+            final_reason = fills[-1]["reason"]
             break
 
         if remaining and not first_target_hit and high >= target1:
@@ -142,7 +194,7 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
             closed += take
             remaining -= take
             first_target_hit = True
-            stop = entry
+            # T1 is only a partial profit. It does not move the stop to cost.
             if remaining == 0:
                 exit_idx, final_reason = idx, "TARGET_1"
                 break
@@ -151,29 +203,43 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
             if not trail_after_second_target:
                 fill = target2 - slippage_points_per_side
                 points_lots += (fill - entry) * remaining
-                fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": "TARGET_2"})
+                fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
+                              "reason": "TARGET_2"})
                 closed += remaining
                 remaining, exit_idx, final_reason = 0, idx, "TARGET_2"
                 break
             trailing_active = True
             extension_steps = max(0, floor((high - target2) / trail_step_points))
-            # New stop ratchets become active from the next bar because intrabar order is unknown.
+            # A newly ratcheted stop is active from the next candle.
             stop = max(stop, target2 - trail_step_points + extension_steps * trail_step_points)
 
-        if remaining and pd.notna(row.get("option_rsi")) and float(row["option_rsi"]) >= 65:
+        option_rsi = pd.to_numeric(pd.Series([row.get("option_rsi")]), errors="coerce").iloc[0]
+        if remaining and pd.notna(option_rsi) and float(option_rsi) >= exit_rsi:
             fill = close - slippage_points_per_side
             points_lots += (fill - entry) * remaining
             fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
-                          "reason": "OPTION_RSI_EXIT_65"})
+                          "reason": f"RSI_{int(exit_rsi)}_EXIT"})
             closed += remaining
-            remaining, exit_idx, final_reason = 0, idx, "OPTION_RSI_EXIT_65"
+            remaining, exit_idx, final_reason = 0, idx, f"RSI_{int(exit_rsi)}_EXIT"
             break
+
+        # RSI breakeven is triggered by a post-entry cross from below the level.
+        # The stop is moved after this candle and is active from the next candle.
+        previous_rsi = pd.to_numeric(
+            pd.Series([frame.loc[idx - 1, "option_rsi"] if idx > entry_idx else np.nan]), errors="coerce"
+        ).iloc[0]
+        if (remaining and not breakeven_triggered and pd.notna(previous_rsi)
+                and pd.notna(option_rsi) and float(previous_rsi) < breakeven_rsi <= float(option_rsi)):
+            stop = max(stop, entry)
+            breakeven_triggered = True
+            breakeven_time = str(row["timestamp"])
 
     if remaining:
         row = frame.loc[exit_idx]
         fill = float(row["option_close"]) - slippage_points_per_side
         points_lots += (fill - entry) * remaining
-        fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": "SESSION_END"})
+        fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
+                      "reason": "SESSION_END"})
         closed += remaining
 
     held = frame.loc[entry_idx:exit_idx]
@@ -193,6 +259,10 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
         "lots": lots,
         "lot_size": lot_size,
         "quantity": lots * lot_size,
+        "breakeven_rsi": breakeven_rsi,
+        "exit_rsi": exit_rsi,
+        "breakeven_triggered": breakeven_triggered,
+        "breakeven_time": breakeven_time,
         "mfe_points": round(mfe, 4),
         "mae_points": round(mae, 4),
         "mfe_pct": round(mfe / entry * 100, 4),
@@ -203,6 +273,7 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
         "closed_lots": closed,
         "trailing_activated": trailing_active,
     }
+
 
 def _iso_date(value) -> str | None:
     parsed = pd.to_datetime(value, errors="coerce")
