@@ -364,8 +364,29 @@ def walk_forward_research(
 
 @app.get("/api/capabilities")
 def capabilities():
-    return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
-        "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract and date-range paper backtests", "RSI 30 reclaim entry trigger", "RSI 50 cost-to-cost stop management", "RSI 60 full-position exit", "same-strike CE/PE opposite RSI veto", "automatic mapped-strike scanner and rejection journal", "minimum option premium filter", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
-        "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
-        "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}
+    return {
+        "implemented": [
+            "NIFTY spot 1m candlestick and RSI reference chart",
+            "NIFTY CE/PE option 1m OHLCV/OI charts",
+            "date-aware actual contract selector",
+            "RSI(14) using Wilder RMA with SMA seeding",
+            "RSI-30 upward cross entry on a green option candle",
+            "same-strike/same-expiry opposite option RSI <=60 confirmation; exactly 60 allowed",
+            "RSI-50 full-position cost-to-cost stop",
+            "RSI-60 full-position exit",
+            "initial protective stop; no partial price targets",
+            "single-contract and date-range RSI-only paper backtests",
+            "automatic mapped-strike RSI-only scan and rejection journal",
+            "historical OI/volume option-chain snapshot for display only",
+            "MFE/MAE and trade journal output",
+            "dataset integrity audit",
+        ],
+        "not_used_as_strategy_filters": [
+            "EMA", "VWAP", "MACD", "Bollinger Bands", "ADX",
+            "NIFTY trend filters", "breakout filters", "relative-volume filters", "OI filters",
+        ],
+        "not_available_in_source_data": [
+            "historical option bid/ask", "historical implied volatility", "historical Greeks"
+        ],
+        "not_enabled": ["live orders", "broker credentials", "automated execution"],
+    }
