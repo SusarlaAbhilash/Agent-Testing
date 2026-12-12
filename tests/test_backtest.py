@@ -6,6 +6,8 @@ from astra.backtest import simulate_trade
 def frame(rows):
     data = pd.DataFrame(rows)
     data["timestamp"] = pd.date_range("2026-05-04 09:15", periods=len(data), freq="min", tz="Asia/Kolkata").astype(str)
+    if "option_open" not in data:
+        data["option_open"] = data["option_close"]
     data["side"] = "CE"
     return data
 
@@ -14,8 +16,8 @@ def test_two_lot_scale_out_books_one_at_ten_and_one_at_twenty():
     data = frame([
         {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
         {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
-        {"buy_signal": False, "option_close": 110, "option_high": 111, "option_low": 109, "option_rsi": 60},
-        {"buy_signal": False, "option_close": 120, "option_high": 121, "option_low": 110, "option_rsi": 62},
+        {"buy_signal": False, "option_open": 100, "option_close": 110, "option_high": 111, "option_low": 99, "option_rsi": 60},
+        {"buy_signal": False, "option_open": 110, "option_close": 120, "option_high": 121, "option_low": 110, "option_rsi": 62},
     ])
     trade = simulate_trade(data, lots=2, lot_size=65, trail_after_second_target=False)
     assert [fill["reason"] for fill in trade["exit_fills"]] == ["TARGET_1", "TARGET_2"]
@@ -29,9 +31,9 @@ def test_trailing_runner_uses_five_point_ratchets():
     data = frame([
         {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
         {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
-        {"buy_signal": False, "option_close": 110, "option_high": 111, "option_low": 109, "option_rsi": 60},
-        {"buy_signal": False, "option_close": 125, "option_high": 126, "option_low": 115, "option_rsi": 62},
-        {"buy_signal": False, "option_close": 120, "option_high": 123, "option_low": 120, "option_rsi": 60},
+        {"buy_signal": False, "option_open": 100, "option_close": 110, "option_high": 111, "option_low": 109, "option_rsi": 60},
+        {"buy_signal": False, "option_open": 110, "option_close": 125, "option_high": 126, "option_low": 115, "option_rsi": 62},
+        {"buy_signal": False, "option_open": 125, "option_close": 120, "option_high": 123, "option_low": 120, "option_rsi": 60},
     ])
     trade = simulate_trade(data, lots=2, lot_size=65, trail_after_second_target=True)
     assert trade["trailing_activated"] is True
@@ -44,7 +46,7 @@ def test_stop_precedes_target_on_ambiguous_minute_bar():
     data = frame([
         {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
         {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
-        {"buy_signal": False, "option_close": 100, "option_high": 115, "option_low": 70, "option_rsi": 55},
+        {"buy_signal": False, "option_open": 100, "option_close": 100, "option_high": 115, "option_low": 70, "option_rsi": 55},
     ])
     trade = simulate_trade(data, lots=2, lot_size=65)
     assert trade["exit_reason"] == "STOP_LOSS"
@@ -116,3 +118,15 @@ def test_range_backtest_refuses_to_guess_when_daily_expiry_is_missing():
     assert catalog.requested_key is None
     assert result["trades_count"] == 0
     assert "Exact expiry is missing" in result["skipped"][0]["reason"]
+
+def test_backtest_enters_on_next_bar_open_not_signal_bar_close():
+    data = frame([
+        {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
+        {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
+        {"buy_signal": False, "option_open": 103, "option_close": 105, "option_high": 110, "option_low": 102, "option_rsi": 60},
+        {"buy_signal": False, "option_open": 110, "option_close": 120, "option_high": 121, "option_low": 110, "option_rsi": 60},
+    ])
+    trade = simulate_trade(data, lots=1, lot_size=65, trail_after_second_target=False)
+    assert trade["signal_time"] == data.loc[1, "timestamp"]
+    assert trade["entry_time"] == data.loc[2, "timestamp"]
+    assert trade["entry_price"] == 103
