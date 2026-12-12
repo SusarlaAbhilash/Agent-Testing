@@ -63,6 +63,22 @@ def option_candles(trade_date: date = Query(...), instrument_key: str = Query(..
     if not candles: raise HTTPException(status_code=404, detail="No actual option candles for this contract/date.")
     return {"trade_date": trade_date.isoformat(), "instrument_key": instrument_key, "candles": candles, "count": len(candles)}
 
+
+@app.get("/api/chain/snapshot")
+def chain_snapshot(trade_date: date = Query(...), timestamp: str = Query(..., min_length=10)):
+    _require_option_index()
+    mapped = catalog.mapping
+    rows = mapped[mapped["trade_date"].astype(str).str[:10] == trade_date.isoformat()]
+    if rows.empty or pd.isna(rows.iloc[0].get("expiry")):
+        raise HTTPException(status_code=404, detail="Exact daily expiry is missing from the ATM mapping.")
+    expiry_value = pd.to_datetime(rows.iloc[0]["expiry"], errors="coerce")
+    if pd.isna(expiry_value):
+        raise HTTPException(status_code=404, detail="Daily mapped expiry is invalid.")
+    try:
+        return catalog.option_chain_snapshot(trade_date.isoformat(), timestamp, expiry_value.date().isoformat())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 @app.get("/api/analyze")
 def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_length=1),
             side: Literal["CE", "PE"] = Query(...)):
@@ -141,6 +157,6 @@ def range_backtest(
 def capabilities():
     return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
         "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract paper replay", "date-range ATM/expiry-aware paper backtest", "MFE/MAE and trade journal output", "dataset integrity audit"],
+        "single-contract paper replay", "date-range ATM/expiry-aware paper backtest", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit"],
         "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
         "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}

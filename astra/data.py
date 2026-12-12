@@ -155,6 +155,112 @@ class DataCatalog:
         frame = self._db().execute(sql, [instrument_key, trade_date]).fetchdf()
         return frame.astype(object).where(pd.notna(frame), None).to_dict("records")
 
+
+    def option_day_candles(self, trade_date: str) -> pd.DataFrame:
+        """Load all actual option candles for one session from Parquet or CSV."""
+        cols = self._columns()
+        key, ts = self._ident(cols["instrument_key"]), self._ident(cols["timestamp"])
+        date_expr = self._ident(cols["trade_date"]) if "trade_date" in cols else f"SUBSTR(CAST({ts} AS VARCHAR),1,10)"
+        selected = [f"CAST({key} AS VARCHAR) AS instrument_key", f"CAST({ts} AS VARCHAR) AS timestamp"]
+        for name in ("open", "high", "low", "close", "volume", "oi"):
+            selected.append(
+                f"TRY_CAST({self._ident(cols[name])} AS DOUBLE) AS {name}"
+                if name in cols else f"NULL::DOUBLE AS {name}"
+            )
+        sql = f"SELECT {', '.join(selected)} FROM option_source WHERE CAST({date_expr} AS VARCHAR)=? ORDER BY {ts}"
+        return self._db().execute(sql, [trade_date]).fetchdf()
+
+    def option_chain_snapshot(self, trade_date: str, timestamp: str, expiry: str) -> dict:
+        """Build an expiry-specific as-of chain from real candle OI and volume."""
+        requested = pd.to_datetime(timestamp, utc=True, errors="coerce")
+        if pd.isna(requested):
+            raise ValueError("timestamp must be a valid ISO-8601 date/time")
+        day = self.option_day_candles(trade_date)
+        if day.empty:
+            return {"trade_date": trade_date, "requested_timestamp": requested.isoformat(),
+                    "expiry": expiry, "count": 0, "contracts": []}
+        day["timestamp"] = pd.to_datetime(day["timestamp"], utc=True, errors="coerce")
+        day = day.dropna(subset=["timestamp"])
+        day = day[day["timestamp"] <= requested]
+        if day.empty:
+            return {"trade_date": trade_date, "requested_timestamp": requested.isoformat(),
+                    "expiry": expiry, "count": 0, "contracts": []}
+
+        meta_cols = ["instrument_key", "trading_symbol", "strike_price", "option_type", "expiry"]
+        if "lot_size" in self.manifest.columns:
+            meta_cols.append("lot_size")
+        meta = self.manifest[meta_cols].drop_duplicates("instrument_key").copy()
+        meta["expiry_date"] = pd.to_datetime(meta["expiry"], errors="coerce").dt.strftime("%Y-%m-%d")
+        meta = meta[meta["expiry_date"] == expiry]
+        day = day.merge(meta, on="instrument_key", how="inner")
+        if day.empty:
+            return {"trade_date": trade_date, "requested_timestamp": requested.isoformat(),
+                    "expiry": expiry, "count": 0, "contracts": []}
+
+        day = day.sort_values(["instrument_key", "timestamp"])
+        day["oi_change"] = day.groupby("instrument_key")["oi"].diff()
+        day["premium_change"] = day.groupby("instrument_key")["close"].diff()
+        snapshot = day.groupby("instrument_key", sort=False).tail(1).copy()
+        snapshot["age_seconds"] = (requested - snapshot["timestamp"]).dt.total_seconds().clip(lower=0)
+        snapshot["option_type"] = snapshot["option_type"].astype(str).str.upper()
+        ce = snapshot[snapshot["option_type"] == "CE"]
+        pe = snapshot[snapshot["option_type"] == "PE"]
+
+        def total(frame: pd.DataFrame, field: str):
+            value = pd.to_numeric(frame[field], errors="coerce").sum(min_count=1)
+            return None if pd.isna(value) else float(value)
+
+        ce_oi, pe_oi = total(ce, "oi"), total(pe, "oi")
+        ce_volume, pe_volume = total(ce, "volume"), total(pe, "volume")
+        ce_change, pe_change = total(ce, "oi_change"), total(pe, "oi_change")
+        pcr_oi = pe_oi / ce_oi if ce_oi is not None and ce_oi > 0 and pe_oi is not None else None
+        pcr_volume = pe_volume / ce_volume if ce_volume is not None and ce_volume > 0 and pe_volume is not None else None
+
+        def top_strikes(frame: pd.DataFrame):
+            ranked = frame.groupby("strike_price", as_index=False)["oi"].sum(min_count=1)
+            ranked = ranked.dropna().sort_values("oi", ascending=False).head(5)
+            return [{"strike": float(row["strike_price"]), "oi": float(row["oi"])}
+                    for row in ranked.to_dict("records")]
+
+        contracts = []
+        for row in snapshot.sort_values(["strike_price", "option_type"]).to_dict("records"):
+            contracts.append({
+                "instrument_key": str(row["instrument_key"]),
+                "trading_symbol": str(row["trading_symbol"]),
+                "strike": float(row["strike_price"]),
+                "option_type": str(row["option_type"]),
+                "expiry": str(row["expiry_date"]),
+                "timestamp": row["timestamp"].isoformat(),
+                "age_seconds": float(row["age_seconds"]),
+                "close": None if pd.isna(row["close"]) else float(row["close"]),
+                "volume": None if pd.isna(row["volume"]) else float(row["volume"]),
+                "oi": None if pd.isna(row["oi"]) else float(row["oi"]),
+                "oi_change": None if pd.isna(row["oi_change"]) else float(row["oi_change"]),
+                "premium_change": None if pd.isna(row["premium_change"]) else float(row["premium_change"]),
+                "lot_size": int(row["lot_size"]) if "lot_size" in row and pd.notna(row["lot_size"]) else None,
+            })
+        return {
+            "trade_date": trade_date,
+            "requested_timestamp": requested.isoformat(),
+            "expiry": expiry,
+            "latest_contract_timestamp": snapshot["timestamp"].max().isoformat(),
+            "stale_contracts_over_60s": int((snapshot["age_seconds"] > 60).sum()),
+            "count": len(contracts),
+            "summary": {
+                "ce_contracts": int(len(ce)), "pe_contracts": int(len(pe)),
+                "ce_total_oi": ce_oi, "pe_total_oi": pe_oi, "pcr_oi": pcr_oi,
+                "ce_oi_change": ce_change, "pe_oi_change": pe_change,
+                "ce_total_volume": ce_volume, "pe_total_volume": pe_volume, "pcr_volume": pcr_volume,
+                "top_ce_oi_strikes": top_strikes(ce), "top_pe_oi_strikes": top_strikes(pe),
+            },
+            "contracts": contracts,
+            "limitations": [
+                "Only actual contract candles at or before the requested timestamp are included.",
+                "OI change is the difference from the previous available candle for that contract, not an exchange quote-feed snapshot.",
+                "Historical bid/ask, implied volatility and Greeks are not present in the supplied candle files.",
+            ],
+        }
+
     def health(self):
         return {"spot_file": config.SPOT_FILE.exists(), "futures_reference_file": config.FUTURES_FILE.exists(),
             "options_file": config.OPTIONS_FILE.exists(),

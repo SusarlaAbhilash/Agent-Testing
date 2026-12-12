@@ -67,6 +67,13 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     cached_rows = cached_catalog.option_candles(d1, "NSE_FO|111|28-05-2026")
     assert len(cached_rows) == 1 and cached_rows[0]["close"] == 103
 
+    chain = cached_catalog.option_chain_snapshot(d1, ts1, "2026-05-28")
+    assert chain["count"] == 2
+    assert chain["summary"]["ce_total_oi"] == 12000
+    assert chain["summary"]["pe_total_oi"] == 11000
+    assert round(chain["summary"]["pcr_oi"], 4) == round(11000 / 12000, 4)
+    assert chain["stale_contracts_over_60s"] == 0
+
 
 def test_spot_candles_aligns_nearest_future_vwap_by_timestamp(tmp_path, monkeypatch):
     timestamp = "2026-05-04T09:15:00+05:30"
@@ -78,3 +85,35 @@ def test_spot_candles_aligns_nearest_future_vwap_by_timestamp(tmp_path, monkeypa
     monkeypatch.setattr(config, "FUTURES_FILE", futures)
     row = DataCatalog().spot_candles("2026-05-04")[0]
     assert row["vwap_proxy"] == 24995
+
+def test_chain_snapshot_filters_exact_expiry_and_uses_asof_rows(tmp_path, monkeypatch):
+    d1 = "2026-05-04"
+    t1 = d1 + "T09:15:00+05:30"
+    t2 = d1 + "T09:16:00+05:30"
+    options = tmp_path / "options.csv"
+    manifest = tmp_path / "manifest.csv"
+    mapping = tmp_path / "mapping.csv"
+    write_csv(options, [
+        {"timestamp": t1, "instrument_key": "CE1", "open": 100, "high": 102, "low": 99, "close": 101, "volume": 100, "oi": 1000},
+        {"timestamp": t2, "instrument_key": "CE1", "open": 101, "high": 103, "low": 100, "close": 102, "volume": 150, "oi": 1200},
+        {"timestamp": t1, "instrument_key": "PE1", "open": 90, "high": 92, "low": 89, "close": 91, "volume": 200, "oi": 2000},
+        {"timestamp": t1, "instrument_key": "CE2", "open": 80, "high": 82, "low": 79, "close": 81, "volume": 300, "oi": 900},
+    ])
+    write_csv(manifest, [
+        {"instrument_key": "CE1", "trading_symbol": "CE1", "strike_price": 25000, "option_type": "CE", "expiry": "2026-05-28", "lot_size": 65},
+        {"instrument_key": "PE1", "trading_symbol": "PE1", "strike_price": 25000, "option_type": "PE", "expiry": "2026-05-28", "lot_size": 65},
+        {"instrument_key": "CE2", "trading_symbol": "CE2", "strike_price": 25000, "option_type": "CE", "expiry": "2026-06-04", "lot_size": 65},
+    ])
+    write_csv(mapping, [{"trade_date": d1, "contracts_expected": 3}])
+    monkeypatch.setattr(config, "OPTIONS_FILE", options)
+    monkeypatch.setattr(config, "MANIFEST_FILE", manifest)
+    monkeypatch.setattr(config, "DAILY_MAPPING_FILE", mapping)
+    monkeypatch.setattr(config, "OPTIONS_PARQUET_DIR", tmp_path / "no-parquet")
+    catalog = DataCatalog()
+    before_t2 = catalog.option_chain_snapshot(d1, t1, "2026-05-28")
+    assert before_t2["count"] == 2
+    assert before_t2["summary"]["ce_total_oi"] == 1000
+    after_t2 = catalog.option_chain_snapshot(d1, t2, "2026-05-28")
+    assert after_t2["summary"]["ce_total_oi"] == 1200
+    assert after_t2["summary"]["ce_oi_change"] == 200
+    assert after_t2["count"] == 2
