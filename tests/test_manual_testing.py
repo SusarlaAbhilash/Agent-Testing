@@ -36,7 +36,6 @@ def test_tv_rsi_uses_wilder_seed_and_flat_market_value():
 def test_manual_testing_session_returns_three_aligned_one_minute_charts():
     times = pd.date_range("2026-11-25 09:15", periods=130, freq="min", tz="Asia/Kolkata")
     spot = _candles(times, [25000.0 + index * 0.8 for index in range(len(times))])
-    spot["vwap_proxy"] = 25000.0 + pd.Series(range(len(times))) * 0.75
     ce = _candles(times, [150.0 + index * 0.25 for index in range(len(times))])
     pe = _candles(times, [175.0 - index * 0.12 for index in range(len(times))])
 
@@ -121,6 +120,6 @@ def test_manual_testing_entry_requires_rsi_cross_green_candle_and_opposite_rsi_a
     assert chart["candles"][-1]["entry_signal"] is True
 
     opposite["rsi"] = [55.0] * 17 + [60.01]
-    vetoed = _build_option_chart(selected, opposite, "CE")
+    vetoed = _build_option_chart(selected, opposite, "CE", "2026-11-25")
     assert vetoed["candles"][-1]["opposite_rsi_allowed"] is False
     assert vetoed["candles"][-1]["entry_signal"] is False
