@@ -24,18 +24,18 @@ float exitLevel = input.float(60.0, "Exit full position when RSI reaches", minva
 float initialStopPct = input.float(20.0, "Initial protective stop (%)", minval = 0.1, maxval = 99, step = 0.5)
 int lots = input.int(1, "Lots", minval = 1)
 int lotSize = input.int(65, "Historical contract lot size", minval = 1)
-string oppositeOptionSymbol = input.symbol("NSE:NIFTY", "Same-strike, same-expiry opposite CE/PE symbol")
+string oppositeOptionSymbol = input.symbol("", "Same-strike, same-expiry opposite CE/PE symbol (required)")
 
 float optionRsi = ta.rsi(close, rsiLength)
 float oppositeRsi = request.security(
      oppositeOptionSymbol,
      timeframe.period,
      ta.rsi(close, rsiLength),
-     gaps = barmerge.gaps_off,
+     gaps = barmerge.gaps_on,
      lookahead = barmerge.lookahead_off
 )
 
-bool oppositeDataAvailable = not na(oppositeRsi)
+bool oppositeDataAvailable = oppositeOptionSymbol != "" and not na(oppositeRsi)
 bool oppositeRsiAllowed = oppositeDataAvailable and oppositeRsi <= oppositeMax
 bool rsi30Reclaim = optionRsi[1] <= entryLevel and optionRsi > entryLevel
 bool greenSignalCandle = close > open
