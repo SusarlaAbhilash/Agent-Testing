@@ -434,23 +434,18 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                                charges_per_lot_round_trip=charges_per_lot_round_trip,
                                breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi)
         if trade is None:
-            if not scan.empty and scan["buy_signal"].any():
-                signal_idx = int(scan.index[scan["buy_signal"]][0])
-                entry_idx = signal_idx + 1
-                if entry_idx < len(scan) and float(scan.loc[entry_idx, "option_open"]) < min_option_premium:
-                    rejection_counts["entry_premium_below_floor"] += 1
-                    rejected_scenarios.append({
-                        "trade_date": day, "timestamp": str(scan.loc[entry_idx, "timestamp"]),
-                        "side": option_type, "strike": strike, "expiry": expiry,
-                        "option_premium": float(scan.loc[entry_idx, "option_open"]),
-                        "minimum_option_premium": min_option_premium,
-                        "reason_code": "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                        "reason": f"Next-candle entry open is below ₹{min_option_premium:.2f}; entry rejected.",
-                    })
             if not scan.empty and not scan["buy_signal"].any():
                 rejection_counts["no_complete_entry_confirmation"] += 1
-            skipped.append({"trade_date": day, "reason": "No complete ASTRA entry signal or entry eligibility in selected contract session.",
-                            "strike": strike, "expiry": expiry})
+                rejected_scenarios.extend(collect_rejected_scenarios(
+                    scan, side=option_type, strike=strike, expiry=expiry,
+                    opposite_rsi_block=opposite_rsi_block, max_samples=50,
+                ))
+            skipped.append({
+                "trade_date": day,
+                "reason": "No confirmed RSI-only entry signal for the selected contract session.",
+                "strike": strike,
+                "expiry": expiry,
+            })
             continue
         trade.update({"trade_date": day, "instrument_key": contract["instrument_key"],
                       "trading_symbol": contract["trading_symbol"], "strike": contract["strike"], "expiry": contract["expiry"]})
@@ -468,7 +463,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "status": "COMPLETED", "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
         "option_type": option_type, "strike_offset_from_daily_atm": strike_offset,
         "mapping_days": int(len(mapping)), "trades_count": len(trades), "skipped_days": len(skipped),
-        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else 0.0,
+        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else None,
         "gross_pnl": round(gross, 2), "net_pnl": round(net, 2),
         "profit_factor": round(gains / loss_total, 3) if loss_total else (None if not gains else "Infinity"),
         "max_drawdown": round(float(dd.min()), 2) if not dd.empty else 0.0,
@@ -477,13 +472,13 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "parameters": {"lots": lots, "stop_loss_pct": stop_loss_pct,
                        "slippage_points_per_side": slippage_points_per_side,
                        "charges_per_lot_round_trip": charges_per_lot_round_trip,
-                       "min_option_premium": min_option_premium,
+                       "contract_selection_minimum_premium": min_option_premium,
                        "opposite_rsi_block": opposite_rsi_block,
                        "breakeven_rsi": breakeven_rsi, "exit_rsi": exit_rsi},
         "trades": trades, "skipped": skipped,
         "rejection_counts": rejection_counts, "rejected_scenarios": rejected_scenarios,
         "limitations": [
-            "One trade maximum per trading day; the first complete signal is taken.",
+            "One trade maximum per trading day; the first complete RSI-only signal is taken.",
             "Minute OHLC cannot establish intrabar event ordering; an existing protective stop is checked before the RSI-60 close exit.",
             "Charges and slippage are zero unless entered. Statutory levies are not automatically inferred.",
             "Historical option bid/ask, IV and Greeks are absent from the supplied candle files.",
