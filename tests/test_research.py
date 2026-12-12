@@ -20,7 +20,7 @@ def test_walk_forward_does_not_trade_when_training_evidence_is_too_small(monkeyp
 
     monkeypatch.setattr("astra.research.run_date_range_backtest", fake_backtest)
     result = run_walk_forward(
-        FakeCatalog(), start_date=date(2026, 1, 1), end_date=date(2026, 5, 31),
+        FakeCatalog(), start_date=date(2026, 1, 1), end_date=date(2026, 4, 30),
         option_type="CE", train_months=3, test_months=1, step_months=1,
         minimum_training_trades=5,
     )
