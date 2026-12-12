@@ -119,11 +119,11 @@ def collect_rejected_scenarios(
     side: str,
     strike: float,
     expiry: str,
-    min_option_premium: float,
+    min_option_premium: float = 0.0,
     opposite_rsi_block: float = 60.0,
     max_samples: int = 50,
 ) -> list[dict]:
-    """Explain why a selected-contract setup was rejected, including next-open premium gaps."""
+    """Explain RSI-only entry rejections. Premium/volume/OI/EMA/VWAP are not signal filters."""
     if scan.empty:
         return []
     rejected: list[dict] = []
@@ -148,51 +148,37 @@ def collect_rejected_scenarios(
 
     for _, row in selected_rows("rsi_30_reclaim_blocked").head(max_samples).iterrows():
         add(
-            row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-            f"{side} option RSI reclaimed 30 while the opposite-side RSI was above {opposite_rsi_block}.",
-            selected_option_rsi=float(row["option_rsi"]),
-            opposite_option_rsi=float(row["opposite_option_rsi"]),
+            row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_ABOVE_60",
+            f"{side} option RSI crossed above 30 on a green candle, but the paired opposite-side RSI was above {opposite_rsi_block}.",
+            selected_option_rsi=_json_value(row.get("option_rsi")),
+            opposite_option_rsi=_json_value(row.get("opposite_option_rsi")),
         )
 
     missing = selected_rows("opposite_rsi_missing_signal")
     for _, row in missing.head(max_samples - len(rejected)).iterrows():
         add(
             row, "OPPOSITE_SIDE_DATA_UNAVAILABLE",
-            "Same-strike, same-expiry opposite CE/PE RSI data is unavailable; entry was blocked.",
+            "Same-strike, same-expiry opposite CE/PE RSI data is missing or stale; entry was blocked.",
+            selected_option_rsi=_json_value(row.get("option_rsi")),
         )
 
-    veto = selected_rows("opposite_rsi_rejected_signal")
-    for _, row in veto.head(max_samples - len(rejected)).iterrows():
+    red = scan[
+        scan.get("option_rsi_30_reclaim", pd.Series(False, index=scan.index)).fillna(False)
+        & ~scan.get("green_candle", pd.Series(False, index=scan.index)).fillna(False)
+    ]
+    for _, row in red.head(max_samples - len(rejected)).iterrows():
         add(
-            row, "OPPOSITE_SIDE_RSI_60_VETO",
-            f"{side} candidate was rejected because the opposite-side RSI was above {opposite_rsi_block}.
-            selected_option_rsi=float(row["option_rsi"]),
-            opposite_option_rsi=float(row["opposite_option_rsi"]),
+            row, "RSI_30_RECLAIM_CANDLE_NOT_GREEN",
+            "Option RSI crossed above 30, but the confirmed signal candle was not green (close <= open).",
+            selected_option_rsi=_json_value(row.get("option_rsi")),
         )
 
-    for _, row in selected_rows("premium_rejected_signal").head(max_samples - len(rejected)).iterrows():
-        add(
-            row, "SIGNAL_PREMIUM_BELOW_FLOOR",
-            f"Signal candle premium was below ₹{min_option_premium:.2f}; the next-open entry is checked separately.",
-            option_premium=float(row["option_close"]),
-            minimum_option_premium=float(min_option_premium),
-        )
-
-    candidates = selected_rows("buy_signal")
-    for idx, row in candidates.iterrows():
-        entry_idx = int(idx) + 1
-        if entry_idx >= len(scan) or len(rejected) >= max_samples:
-            continue
-        entry_open = float(scan.loc[entry_idx, "option_open"])
-        if entry_open < min_option_premium:
-            entry_row = scan.loc[entry_idx]
-            add(
-                entry_row, "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                f"Next-candle entry open ₹{entry_open:.2f} was below ₹{min_option_premium:.2f}; order rejected.",
-                option_premium=entry_open,
-                minimum_option_premium=float(min_option_premium),
-            )
     return rejected
+
+
+def _json_value(value):
+    return None if value is None or pd.isna(value) else float(value)
+
 
 
 def simulate_trade(
@@ -746,7 +732,7 @@ def run_automatic_date_range_backtest(
         "mapping_days": int(len(mapping)), "scanned_contracts": scanned_contracts,
         "eligible_contracts": eligible_contracts, "trades_count": len(trades),
         "skipped_days": len(skipped),
-        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else 0.0,
+        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else None,
         "gross_pnl": round(gross, 2), "net_pnl": round(net, 2),
         "profit_factor": round(positive / negative, 3) if negative else (None if not positive else "Infinity"),
         "max_drawdown": round(float(drawdown.min()), 2) if not drawdown.empty else 0.0,
