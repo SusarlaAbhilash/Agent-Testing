@@ -257,7 +257,7 @@ def contract_backtest(
         )
         trade = simulate_trade(
             scan, lots=lots, lot_size=int(lot_size), stop_loss_pct=stop_loss_pct,
-            min_entry_premium=min_option_premium, breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
+            breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -272,7 +272,7 @@ def contract_backtest(
             "trading_symbol": contract["trading_symbol"], "strike": contract["strike"], "expiry": contract["expiry"],
             "signal_bars": int(scan["buy_signal"].sum()) if not scan.empty else 0,
             "rejected_scenarios": rejected,
-            "reason": "No eligible next-open entry after RSI-30 reclaim, opposite-side RSI and premium-floor checks.",
+            "reason": "No RSI-only entry: the option must cross upward through 30 on a green candle, with same-strike/same-expiry opposite RSI available and <=60.",
         }
     trade.update({
         "trade_date": trade_date.isoformat(), "instrument_key": instrument_key,
