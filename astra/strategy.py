@@ -138,7 +138,7 @@ def analyze_latest(
         spot_price=spot_price,
         option_price=selected_close,
         reasons=tuple(reasons),
-        warnings=("EMA, VWAP, NIFTY trend, breakout, ADX, volume and OI are not used as entry conditions.",),
+        warnings=("Only the selected option RSI, green candle and paired opposite option RSI determine entry eligibility.",),
         option_rsi=float(current_rsi) if pd.notna(current_rsi) else None,
         previous_option_rsi=float(previous_rsi) if pd.notna(previous_rsi) else None,
         opposite_option_rsi=opposite_value,
