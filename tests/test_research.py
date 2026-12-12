@@ -26,7 +26,7 @@ def test_walk_forward_does_not_trade_when_training_evidence_is_too_small(monkeyp
     )
     assert result["no_trade_folds"] == 1
     assert result["out_of_sample_trades"] == 0
-    assert len(calls) == 6
+    assert len(calls) == 3
 
 
 def test_walk_forward_selects_only_from_training_and_tests_later_window(monkeypatch):
