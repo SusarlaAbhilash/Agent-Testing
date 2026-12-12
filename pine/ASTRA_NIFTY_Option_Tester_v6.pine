@@ -50,14 +50,9 @@ f_completed_five_minute_context() =>
     [close[1], ta.ema(close, 5)[1], ta.ema(close, 20)[1], ta.rsi(close, 14)[1],
      ta.vwap(hlc3)[1], adxValue[1]]
 
-[niftyClose1, niftyEma5_1, niftyEma20_1, niftyRsi1, niftyVwap1,
- priorHigh1, priorLow1, niftyAtr1, niftyAtrAverage1, niftyAdx1] =
-    request.security(niftySymbol, "1", f_one_minute_context(),
-      gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_off)
+[niftyClose1, niftyEma5_1, niftyEma20_1, niftyRsi1, niftyVwap1, priorHigh1, priorLow1, niftyAtr1, niftyAtrAverage1, niftyAdx1] = request.security(niftySymbol, "1", f_one_minute_context(), gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_off)
 
-[niftyClose5, niftyEma5_5, niftyEma20_5, niftyRsi5, niftyVwap5, niftyAdx5] =
-    request.security(niftySymbol, "5", f_completed_five_minute_context(),
-      gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_on)
+[niftyClose5, niftyEma5_5, niftyEma20_5, niftyRsi5, niftyVwap5, niftyAdx5] = request.security(niftySymbol, "5", f_completed_five_minute_context(), gaps = barmerge.gaps_off, lookahead = barmerge.lookahead_on)
 
 // Indicators on the currently selected CE or PE premium chart.
 float optionEma9 = ta.ema(close, 9)
