@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
+import sys
 from collections import Counter
 from datetime import date
 from pathlib import Path
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -15,9 +14,7 @@ import numpy as np
 import pandas as pd
 
 from astra import config
-from astra.backtest import build_signal_frame, simulate_trade
 from astra.data import DataCatalog
-from scripts.build_option_index import build_partitioned_index
 
 
 def iso_date(value):
@@ -30,543 +27,440 @@ def local_time(value):
     return "" if pd.isna(parsed) else parsed.tz_convert("Asia/Kolkata").strftime("%Y-%m-%d %H:%M:%S")
 
 
-def exit_average_price(trade):
-    fills = trade.get("exit_fills") or []
-    quantity = sum(int(fill.get("lots", 0)) for fill in fills)
-    if not quantity:
-        return None
-    return round(sum(float(fill["price"]) * int(fill["lots"]) for fill in fills) / quantity, 4)
+def wilder_rsi(values: pd.Series, period: int = 14) -> pd.Series:
+    """TradingView-style RSI: Wilder RMA seeded with the first period SMA."""
+    values = pd.to_numeric(values, errors="coerce").astype(float)
+    delta = values.diff()
+    gains = delta.clip(lower=0.0)
+    losses = -delta.clip(upper=0.0)
+    avg_gain = pd.Series(np.nan, index=values.index, dtype=float)
+    avg_loss = pd.Series(np.nan, index=values.index, dtype=float)
+    if len(values) <= period:
+        return pd.Series(np.nan, index=values.index, dtype=float)
+    first_gain, first_loss = gains.iloc[1:period + 1], losses.iloc[1:period + 1]
+    if first_gain.notna().sum() < period or first_loss.notna().sum() < period:
+        return pd.Series(np.nan, index=values.index, dtype=float)
+    avg_gain.iloc[period] = float(first_gain.mean())
+    avg_loss.iloc[period] = float(first_loss.mean())
+    for idx in range(period + 1, len(values)):
+        gain, loss = gains.iloc[idx], losses.iloc[idx]
+        if pd.notna(gain) and pd.notna(loss):
+            avg_gain.iloc[idx] = (avg_gain.iloc[idx - 1] * (period - 1) + gain) / period
+            avg_loss.iloc[idx] = (avg_loss.iloc[idx - 1] * (period - 1) + loss) / period
+    rs = avg_gain / avg_loss.replace(0, np.nan)
+    result = 100.0 - (100.0 / (1.0 + rs))
+    result = result.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
+    result = result.mask((avg_gain == 0) & (avg_loss > 0), 0.0)
+    return result.mask((avg_gain == 0) & (avg_loss == 0), 50.0)
 
 
-def trade_record(trade, contract, day, mode):
-    result = dict(trade)
-    result.update({
-        "trade_date": day,
-        "side": contract["option_type"],
-        "strike": float(contract["strike"]),
-        "expiry": iso_date(contract["expiry"]),
-        "trading_symbol": contract["trading_symbol"],
-        "instrument_key": contract["instrument_key"],
-        "mode": mode,
-        "signal_time_ist": local_time(trade.get("signal_bar_time")),
-        "entry_time_ist": local_time(trade.get("entry_time")),
-        "exit_time_ist": local_time(trade.get("exit_time")),
-        "exit_price": exit_average_price(trade),
-        "entry_notional": round(float(trade["entry_price"]) * int(trade["quantity"]), 2),
-    })
-    return result
+def rsi_entry_mask(option: pd.DataFrame, opposite_rsi: pd.Series) -> pd.Series:
+    """Only entry conditions: RSI crosses above 30, green option candle, opposite RSI <= 60."""
+    current = pd.to_numeric(option["rsi"], errors="coerce")
+    previous = current.shift(1)
+    opposite = pd.to_numeric(opposite_rsi, errors="coerce")
+    green = pd.to_numeric(option["close"], errors="coerce") > pd.to_numeric(option["open"], errors="coerce")
+    return ((previous <= 30.0) & (current > 30.0) & green & opposite.notna() & (opposite <= 60.0)).fillna(False)
 
 
 def metrics(trades):
     if not trades:
-        return {
-            "trades": 0, "wins": 0, "losses": 0, "breakeven": 0,
-            "win_rate_pct": None, "gross_pnl": 0.0, "net_pnl": 0.0,
-            "profit_factor": None, "expectancy_per_trade": None,
-            "average_win": None, "average_loss": None,
-            "max_drawdown": 0.0,
-        }
-    frame = pd.DataFrame(trades).copy()
-    frame["net_pnl"] = pd.to_numeric(frame["net_pnl"], errors="coerce").fillna(0.0)
-    frame["gross_pnl"] = pd.to_numeric(frame["gross_pnl"], errors="coerce").fillna(0.0)
-    frame = frame.sort_values(["exit_time", "entry_time"]).reset_index(drop=True)
-    wins = frame[frame["net_pnl"] > 0]
-    losses = frame[frame["net_pnl"] < 0]
-    breakeven = frame[frame["net_pnl"] == 0]
-    positive = float(wins["net_pnl"].sum())
-    negative = abs(float(losses["net_pnl"].sum()))
-    equity = frame["net_pnl"].cumsum()
+        return {"trades": 0, "wins": 0, "losses": 0, "breakeven": 0, "win_rate_pct": None,
+                "gross_pnl": 0.0, "net_pnl": 0.0, "profit_factor": None, "expectancy": None, "max_drawdown": 0.0}
+    frame = pd.DataFrame(trades).sort_values(["exit_time", "entry_time"]).reset_index(drop=True)
+    pnl = pd.to_numeric(frame["net_pnl"], errors="coerce").fillna(0.0)
+    wins, losses = pnl[pnl > 0], pnl[pnl < 0]
+    equity = pnl.cumsum()
     drawdown = equity - equity.cummax()
     return {
-        "trades": int(len(frame)),
-        "wins": int(len(wins)),
-        "losses": int(len(losses)),
-        "breakeven": int(len(breakeven)),
-        "win_rate_pct": round(len(wins) / len(frame) * 100, 2),
-        "gross_pnl": round(float(frame["gross_pnl"].sum()), 2),
-        "net_pnl": round(float(frame["net_pnl"].sum()), 2),
-        "profit_factor": round(positive / negative, 3) if negative else (None if not positive else "Infinity"),
-        "expectancy_per_trade": round(float(frame["net_pnl"].mean()), 2),
-        "average_win": round(float(wins["net_pnl"].mean()), 2) if len(wins) else None,
-        "average_loss": round(float(losses["net_pnl"].mean()), 2) if len(losses) else None,
-        "max_drawdown": round(float(drawdown.min()), 2),
+        "trades": int(len(pnl)), "wins": int((pnl > 0).sum()), "losses": int((pnl < 0).sum()),
+        "breakeven": int((pnl == 0).sum()), "win_rate_pct": round(float((pnl > 0).mean() * 100), 2),
+        "gross_pnl": round(float(pd.to_numeric(frame["gross_pnl"]).sum()), 2),
+        "net_pnl": round(float(pnl.sum()), 2),
+        "profit_factor": round(float(wins.sum() / abs(losses.sum())), 3) if losses.sum() else (None if not wins.sum() else "Infinity"),
+        "expectancy": round(float(pnl.mean()), 2), "max_drawdown": round(float(drawdown.min()), 2),
     }
 
 
-def max_concurrent_and_capital(trades):
+def exposure_summary(trades):
     events = []
     for trade in trades:
         entry = pd.to_datetime(trade["entry_time"], utc=True, errors="coerce")
-        exit_ = pd.to_datetime(trade["exit_time"], utc=True, errors="coerce")
-        if pd.isna(entry) or pd.isna(exit_):
-            continue
-        notional = float(trade["entry_notional"])
-        # Close before opening when timestamps are identical.
-        events.append((entry, 1, notional))
-        events.append((exit_, -1, -notional))
-    events.sort(key=lambda item: (item[0], item[1]))
-    count = 0
+        exit_time = pd.to_datetime(trade["exit_time"], utc=True, errors="coerce")
+        if pd.notna(entry) and pd.notna(exit_time):
+            amount = float(trade["entry_notional"])
+            events.extend([(entry, 1, amount), (exit_time, -1, -amount)])
+    events.sort(key=lambda x: (x[0], x[1]))
+    active = 0
     capital = 0.0
-    peak_count = 0
-    peak_capital = 0.0
+    max_active = 0
+    max_capital = 0.0
     for _, change, amount in events:
-        count += change
+        active += change
         capital += amount
-        peak_count = max(peak_count, count)
-        peak_capital = max(peak_capital, capital)
-    return {"max_concurrent_positions": int(peak_count), "peak_option_premium_deployed": round(max(0.0, peak_capital), 2)}
+        max_active = max(max_active, active)
+        max_capital = max(max_capital, capital)
+    return {"max_concurrent_positions": max_active, "peak_option_premium_deployed": round(max(0.0, max_capital), 2)}
 
 
 def grouped_summary(frame, group_columns):
     if frame.empty:
-        return pd.DataFrame(columns=group_columns + [
-            "trades", "wins", "losses", "breakeven", "win_rate_pct", "gross_pnl", "net_pnl", "profit_factor"
-        ])
+        return pd.DataFrame(columns=group_columns + ["trades", "wins", "losses", "breakeven", "win_rate_pct", "gross_pnl", "net_pnl", "profit_factor"])
     rows = []
     for keys, group in frame.groupby(group_columns, dropna=False, sort=True):
-        if not isinstance(keys, tuple):
-            keys = (keys,)
+        keys = keys if isinstance(keys, tuple) else (keys,)
         row = dict(zip(group_columns, keys))
         row.update(metrics(group.to_dict("records")))
         rows.append(row)
     return pd.DataFrame(rows)
 
 
-def run_exhaustive(catalog, start, end, *, lots, stop_loss_pct, min_premium,
-                   opposite_rsi_block, breakeven_rsi, exit_rsi,
-                   slippage, charges, output_dir):
+def read_all_option_candles(catalog):
+    """Read every option candle once; calculate RSI per contract without daily resets."""
+    cols = catalog._columns()
+    ident = catalog._ident
+    selected = [
+        f"CAST({ident(cols['instrument_key'])} AS VARCHAR) AS instrument_key",
+        f"CAST({ident(cols['timestamp'])} AS VARCHAR) AS timestamp",
+    ]
+    for name in ("open", "high", "low", "close"):
+        selected.append(f"TRY_CAST({ident(cols[name])} AS DOUBLE) AS {name}")
+    sql = f"SELECT {', '.join(selected)} FROM option_source ORDER BY instrument_key, timestamp"
+    frame = catalog._db().execute(sql).fetchdf()
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
+    frame = frame.dropna(subset=["instrument_key", "timestamp", "open", "high", "low", "close"]).copy()
+    frame["trade_date"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+    frame = frame.sort_values(["instrument_key", "timestamp"]).reset_index(drop=True)
+    frame["rsi"] = frame.groupby("instrument_key", sort=False)["close"].transform(lambda prices: wilder_rsi(prices, 14))
+    return frame
+
+
+def execute_contract(frame, contract, day, *, lots, stop_loss_pct, breakeven_rsi, exit_rsi, slippage, charges):
+    """Use signal candle close entry; manage one position at a time per contract."""
+    if frame.empty or len(frame) < 2 or not contract.get("lot_size"):
+        return []
+    frame = frame.sort_values("timestamp").reset_index(drop=True)
+    signals = np.flatnonzero(frame["buy_signal"].fillna(False).to_numpy())
+    results = []
+    last_exit = -1
+    lot_size = int(contract["lot_size"])
+
+    for entry_idx in signals:
+        if entry_idx <= last_exit or entry_idx >= len(frame) - 1:
+            continue
+        entry_row = frame.iloc[entry_idx]
+        entry = float(entry_row["close"]) + slippage
+        if not np.isfinite(entry) or entry <= 0:
+            continue
+        stop = entry * (1.0 - stop_loss_pct / 100.0)
+        entry_rsi = float(entry_row["rsi"])
+        be_triggered = entry_rsi >= breakeven_rsi
+        be_time = str(entry_row["timestamp"]) if be_triggered else None
+        if be_triggered:
+            stop = entry
+
+        exit_idx = len(frame) - 1
+        exit_price = float(frame.iloc[-1]["close"]) - slippage
+        exit_reason = "SESSION_END"
+
+        for idx in range(entry_idx + 1, len(frame)):
+            row = frame.iloc[idx]
+            current_rsi = pd.to_numeric(pd.Series([row["rsi"]]), errors="coerce").iloc[0]
+            previous_rsi = pd.to_numeric(pd.Series([frame.iloc[idx - 1]["rsi"]]), errors="coerce").iloc[0]
+            # A stop already active before this candle is checked before close-based RSI exit.
+            if float(row["low"]) <= stop:
+                exit_idx = idx
+                exit_price = stop - slippage
+                exit_reason = "BREAKEVEN_STOP" if be_triggered else "STOP_LOSS"
+                break
+            if pd.notna(previous_rsi) and pd.notna(current_rsi) and previous_rsi < exit_rsi <= current_rsi:
+                exit_idx = idx
+                exit_price = float(row["close"]) - slippage
+                exit_reason = f"RSI_{int(exit_rsi)}_CROSS_EXIT"
+                break
+            # RSI breakeven stop applies from the next candle.
+            if not be_triggered and pd.notna(current_rsi) and current_rsi >= breakeven_rsi:
+                stop = entry
+                be_triggered = True
+                be_time = str(row["timestamp"])
+
+        quantity = lots * lot_size
+        gross = (exit_price - entry) * quantity
+        fee = lots * charges
+        results.append({
+            "trade_date": day, "side": contract["option_type"], "strike": contract["strike"],
+            "expiry": contract["expiry"], "trading_symbol": contract["trading_symbol"],
+            "instrument_key": contract["instrument_key"], "lots": lots, "lot_size": lot_size,
+            "quantity": quantity, "signal_time": str(entry_row["timestamp"]),
+            "signal_time_ist": local_time(entry_row["timestamp"]),
+            "entry_time": str(entry_row["timestamp"]), "entry_time_ist": local_time(entry_row["timestamp"]),
+            "entry_price": round(entry, 4), "exit_time": str(frame.iloc[exit_idx]["timestamp"]),
+            "exit_time_ist": local_time(frame.iloc[exit_idx]["timestamp"]),
+            "exit_price": round(exit_price, 4), "exit_reason": exit_reason,
+            "entry_option_rsi": round(entry_rsi, 4), "entry_opposite_rsi": round(float(entry_row["opposite_rsi"]), 4),
+            "breakeven_triggered": bool(be_triggered), "breakeven_time": be_time,
+            "gross_pnl": round(gross, 2), "charges": round(fee, 2), "net_pnl": round(gross - fee, 2),
+            "entry_notional": round(entry * quantity, 2),
+        })
+        last_exit = exit_idx
+        if exit_reason == "SESSION_END":
+            break
+    return results
+
+
+def run_rsi_only_backtest(catalog, *, start_date, end_date, lots, stop_loss_pct, breakeven_rsi, exit_rsi, slippage, charges, output_dir):
+    if not 0 < breakeven_rsi < exit_rsi <= 100:
+        raise ValueError("RSI management levels must satisfy 0 < breakeven RSI < exit RSI <= 100.")
     mapping = catalog.mapping.copy()
     mapping["trade_date"] = mapping["trade_date"].map(iso_date)
-    mapping = mapping[
-        mapping["trade_date"].notna()
-        & (mapping["trade_date"] >= start.isoformat())
-        & (mapping["trade_date"] <= end.isoformat())
-    ].sort_values("trade_date")
+    mapping = mapping[mapping["trade_date"].notna()
+                      & (mapping["trade_date"] >= start_date.isoformat())
+                      & (mapping["trade_date"] <= end_date.isoformat())].sort_values("trade_date")
 
-    all_trades = []
-    daily_baseline = []
-    signal_audit = []
-    rejection_counter = Counter()
+    option_data = read_all_option_candles(catalog)
+    manifest = catalog.manifest.copy()
+    manifest["instrument_key"] = manifest["instrument_key"].astype(str)
+    manifest = manifest.drop_duplicates("instrument_key").copy()
+    manifest["strike_price"] = pd.to_numeric(manifest["strike_price"], errors="coerce")
+    manifest["option_type"] = manifest["option_type"].astype(str).str.upper()
+    manifest["expiry_key"] = manifest["expiry"].map(iso_date)
+    meta_by_key = manifest.set_index("instrument_key", drop=False).to_dict("index")
+
+    trades = []
     daily_rows = []
-    skipped_days = []
-    totals = {
-        "mapped_days": int(len(mapping)),
-        "spot_days_loaded": 0,
-        "actual_contract_sessions_scanned": 0,
-        "mapped_contracts_scanned": 0,
-        "option_candles_scanned": 0,
-        "spot_candles_scanned": 0,
-        "candidate_signals": 0,
-        "valid_paired_signals": 0,
-        "filled_entries": 0,
-        "below_entry_premium_floor": 0,
-        "missing_pair_signal_bars": 0,
-        "opposite_rsi_veto_bars": 0,
-        "rsi30_opposite_trap_bars": 0,
-        "invalid_contract_sessions": 0,
-    }
+    audit_rows = []
+    rejection_counts = Counter()
+    scanned_sessions = 0
+    scanned_candles = 0
+    rsi_crosses = green_crosses = eligible_entries = missing_pair = opposite_veto = 0
 
-    for day_row in mapping.to_dict("records"):
-        day = day_row["trade_date"]
-        atm = pd.to_numeric(pd.Series([day_row.get("atm_strike")]), errors="coerce").iloc[0]
-        expiry = iso_date(day_row.get("expiry"))
-        mapped_strikes = set()
-        raw_strikes = day_row.get("strikes")
-        if isinstance(raw_strikes, str):
-            for part in raw_strikes.split(";"):
+    for mapping_row in mapping.to_dict("records"):
+        day = mapping_row["trade_date"]
+        expiry = iso_date(mapping_row.get("expiry"))
+        atm = pd.to_numeric(pd.Series([mapping_row.get("atm_strike")]), errors="coerce").iloc[0]
+        strikes = set()
+        if isinstance(mapping_row.get("strikes"), str):
+            for value in mapping_row["strikes"].split(";"):
                 try:
-                    mapped_strikes.add(round(float(part.strip()), 2))
+                    strikes.add(round(float(value.strip()), 2))
                 except ValueError:
                     pass
-        spot = pd.DataFrame(catalog.spot_candles(day))
-        if spot.empty or pd.isna(atm) or not expiry or not mapped_strikes:
-            skipped_days.append({"trade_date": day, "reason": "Missing spot candles, ATM, exact expiry or mapped strikes."})
-            daily_rows.append({
-                "trade_date": day, "atm_strike": atm, "expiry": expiry,
-                "mapped_contracts_scanned": 0, "candles_scanned": 0, "candidate_signals": 0,
-                "valid_paired_signals": 0, "trades": 0, "wins": 0, "losses": 0,
-                "breakeven": 0, "win_rate_pct": None, "gross_pnl": 0.0, "net_pnl": 0.0,
-            })
-            continue
-        totals["spot_days_loaded"] += 1
-        totals["spot_candles_scanned"] += len(spot)
 
-        contracts_all = [
-            c for c in catalog.available_contracts(day)
-            if iso_date(c.get("expiry")) == expiry
-            and round(float(c["strike"]), 2) in mapped_strikes
-            and str(c.get("option_type", "")).upper() in ("CE", "PE")
-        ]
-        by_pair = {
-            (round(float(c["strike"]), 2), str(c["option_type"]).upper()): c
-            for c in contracts_all
-        }
-        day_candles = catalog.option_day_candles(day)
-        if day_candles.empty:
-            grouped = {}
-        else:
-            day_candles["instrument_key"] = day_candles["instrument_key"].astype(str)
-            grouped = {
-                key: group.sort_values("timestamp").reset_index(drop=True)
-                for key, group in day_candles.groupby("instrument_key", sort=False)
-            }
-
-        day_trade_start = len(all_trades)
-        day_scan_count = 0
-        day_candle_count = 0
-        day_candidate_count = 0
-        day_valid_count = 0
-        first_candidates_for_baseline = []
-
-        for contract in contracts_all:
-            side = str(contract["option_type"]).upper()
-            strike = float(contract["strike"])
-            opposite_side = "PE" if side == "CE" else "CE"
-            opposite_contract = by_pair.get((round(strike, 2), opposite_side))
-            option = grouped.get(str(contract["instrument_key"]))
-            if option is None or option.empty:
+        day_data = option_data[option_data["trade_date"] == day]
+        groups = {key: value.sort_values("timestamp").reset_index(drop=True)
+                  for key, value in day_data.groupby("instrument_key", sort=False)}
+        contracts = []
+        for key, candles in groups.items():
+            meta = meta_by_key.get(str(key))
+            if not meta or meta.get("expiry_key") != expiry or meta.get("option_type") not in ("CE", "PE"):
                 continue
-            opposite = grouped.get(str(opposite_contract["instrument_key"])) if opposite_contract else None
-            day_scan_count += 1
-            day_candle_count += len(option)
-            totals["actual_contract_sessions_scanned"] += 1
-            totals["mapped_contracts_scanned"] += 1
-            totals["option_candles_scanned"] += len(option)
-
-            try:
-                scan = build_signal_frame(
-                    spot, option, side, opposite_option=opposite,
-                    min_option_premium=min_premium, opposite_rsi_block=opposite_rsi_block,
-                )
-            except ValueError as exc:
-                totals["invalid_contract_sessions"] += 1
-                rejection_counter["invalid_contract_session"] += 1
+            strike = meta.get("strike_price")
+            if pd.isna(strike) or round(float(strike), 2) not in strikes:
                 continue
-            if scan.empty:
-                continue
-
-            signal_count = int(scan["candidate_signal"].sum())
-            paired_valid_count = int(scan["buy_signal"].sum())
-            blocked_missing = int(scan["opposite_rsi_missing_signal"].sum())
-            blocked_opposite = int(scan["opposite_rsi_rejected_signal"].sum())
-            blocked_trap = int(scan["rsi_30_reclaim_blocked"].sum())
-            below_close_floor = int(scan["premium_rejected_signal"].sum())
-            day_candidate_count += signal_count
-            day_valid_count += paired_valid_count
-            totals["candidate_signals"] += signal_count
-            totals["valid_paired_signals"] += paired_valid_count
-            totals["missing_pair_signal_bars"] += blocked_missing
-            totals["opposite_rsi_veto_bars"] += blocked_opposite
-            totals["rsi30_opposite_trap_bars"] += blocked_trap
-            rejection_counter["opposite_side_data_unavailable"] += blocked_missing
-            rejection_counter["opposite_side_rsi_veto"] += blocked_opposite
-            rejection_counter["rsi30_opposite_side_trap"] += blocked_trap
-            rejection_counter["premium_below_floor_on_signal_close"] += below_close_floor
-
-            signal_audit.append({
-                "trade_date": day, "side": side, "strike": strike, "expiry": expiry,
-                "candles_checked": int(len(scan)),
-                "trend_breakout_option_candidates": signal_count,
-                "paired_rsi_valid_candidates": paired_valid_count,
-                "missing_opposite_rsi": blocked_missing,
-                "opposite_rsi_veto": blocked_opposite,
-                "rsi30_opposite_trap": blocked_trap,
-                "premium_below_floor_at_signal_close": below_close_floor,
-                "accepted_entries": 0,
-                "entries_below_130_at_next_open": 0,
+            contracts.append({
+                "instrument_key": str(key), "trading_symbol": str(meta["trading_symbol"]),
+                "strike": float(strike), "option_type": str(meta["option_type"]), "expiry": expiry,
+                "lot_size": int(meta["lot_size"]) if pd.notna(meta.get("lot_size")) else None,
             })
 
-            signal_indices = np.flatnonzero(scan["buy_signal"].fillna(False).to_numpy())
-            if not len(signal_indices):
+        pair_lookup = {(round(c["strike"], 2), c["option_type"]): c for c in contracts}
+        day_trade_start = len(trades)
+        day_crosses = day_green = day_valid = day_missing = day_veto = day_candles = 0
+
+        for contract in contracts:
+            selected = groups[contract["instrument_key"]]
+            if selected.empty:
                 continue
-            lot_size = int(contract.get("lot_size") or 0)
-            if lot_size <= 0:
-                rejection_counter["missing_lot_size"] += 1
+            scanned_sessions += 1
+            scanned_candles += len(selected)
+            day_candles += len(selected)
+            opposite_side = "PE" if contract["option_type"] == "CE" else "CE"
+            opposite_contract = pair_lookup.get((round(contract["strike"], 2), opposite_side))
+            if opposite_contract is None:
+                rejection_counts["missing_opposite_contract"] += 1
+                audit_rows.append({"trade_date": day, "side": contract["option_type"], "strike": contract["strike"],
+                                   "expiry": expiry, "candles": len(selected), "rsi30_crosses": 0,
+                                   "green_crosses": 0, "missing_opposite_rsi": 0, "opposite_rsi_above_60": 0,
+                                   "eligible_entries": 0, "trades": 0, "note": "Missing same-strike/same-expiry opposite contract."})
                 continue
 
-            # Match the app's one-trade-per-day ranking mode using each contract's
-            # first signal only, then select nearest ATM / RVOL / OI across contracts.
-            first_signal = int(signal_indices[0])
-            first_entry = first_signal + 1
-            if first_entry < len(scan):
-                first_open = float(scan.iloc[first_entry]["option_open"])
-                if np.isfinite(first_open) and first_open >= min_premium:
-                    first_sim = simulate_trade(
-                        scan.iloc[first_signal:].reset_index(drop=True),
-                        lots=lots, lot_size=lot_size, stop_loss_pct=stop_loss_pct,
-                        slippage_points_per_side=slippage,
-                        charges_per_lot_round_trip=charges,
-                        breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
-                        min_entry_premium=min_premium,
-                    )
-                    if first_sim:
-                        signal_row = scan.iloc[first_signal]
-                        base = trade_record(first_sim, contract, day, "ONE_TRADE_PER_DAY")
-                        base["distance_from_atm"] = abs(strike - float(atm))
-                        base["entry_relative_volume"] = float(signal_row["relative_volume"]) if pd.notna(signal_row["relative_volume"]) else 0.0
-                        base["entry_oi"] = float(signal_row["option_oi"]) if pd.notna(signal_row["option_oi"]) else 0.0
-                        first_candidates_for_baseline.append(base)
+            opposite = groups.get(opposite_contract["instrument_key"])
+            if opposite is None or opposite.empty:
+                rejection_counts["missing_opposite_contract"] += 1
+                continue
+            frame = selected[["timestamp", "open", "high", "low", "close", "rsi"]].merge(
+                opposite[["timestamp", "rsi"]].rename(columns={"rsi": "opposite_rsi"}),
+                on="timestamp", how="left", validate="one_to_one"
+            ).sort_values("timestamp").reset_index(drop=True)
 
-            # Exhaustive mode: evaluate each one-minute entry signal, but never
-            # open a second position in the same strike/expiry contract before
-            # its previous position has closed.
-            cursor = 0
-            accepted_for_contract = 0
-            while cursor < len(signal_indices):
-                signal_idx = int(signal_indices[cursor])
-                entry_idx = signal_idx + 1
-                cursor += 1
-                if entry_idx >= len(scan):
-                    rejection_counter["signal_on_last_candle"] += 1
-                    continue
-                expected_entry = float(scan.iloc[entry_idx]["option_open"])
-                if not np.isfinite(expected_entry) or expected_entry < min_premium:
-                    rejection_counter["entry_open_below_premium_floor"] += 1
-                    audit_row = next((x for x in reversed(signal_audit)
-                                      if x["trade_date"] == day and x["side"] == side
-                                      and x["strike"] == strike and x["expiry"] == expiry), None)
-                    if audit_row is not None:
-                        audit_row["entries_below_130_at_next_open"] += 1
-                    continue
-                trade = simulate_trade(
-                    scan.iloc[signal_idx:].reset_index(drop=True),
-                    lots=lots, lot_size=lot_size, stop_loss_pct=stop_loss_pct,
-                    slippage_points_per_side=slippage,
-                    charges_per_lot_round_trip=charges,
-                    breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
-                    min_entry_premium=min_premium,
-                )
-                if trade is None:
-                    rejection_counter["entry_not_executed"] += 1
-                    continue
-                record = trade_record(trade, contract, day, "ALL_SIGNALS_PER_CONTRACT")
-                record["entry_relative_volume"] = float(scan.iloc[signal_idx]["relative_volume"]) if pd.notna(scan.iloc[signal_idx]["relative_volume"]) else 0.0
-                record["signal_option_rsi"] = float(scan.iloc[signal_idx]["option_rsi"]) if pd.notna(scan.iloc[signal_idx]["option_rsi"]) else None
-                record["opposite_option_rsi"] = float(scan.iloc[signal_idx]["opposite_option_rsi"]) if pd.notna(scan.iloc[signal_idx]["opposite_option_rsi"]) else None
-                all_trades.append(record)
-                accepted_for_contract += 1
-                totals["filled_entries"] += 1
-                audit_row = next((x for x in reversed(signal_audit)
-                                  if x["trade_date"] == day and x["side"] == side
-                                  and x["strike"] == strike and x["expiry"] == expiry), None)
-                if audit_row is not None:
-                    audit_row["accepted_entries"] += 1
+            current = pd.to_numeric(frame["rsi"], errors="coerce")
+            previous = current.shift(1)
+            reclaim = (previous <= 30.0) & (current > 30.0)
+            green = pd.to_numeric(frame["close"], errors="coerce") > pd.to_numeric(frame["open"], errors="coerce")
+            opposite_value = pd.to_numeric(frame["opposite_rsi"], errors="coerce")
+            missing = reclaim & opposite_value.isna()
+            veto = reclaim & green & opposite_value.notna() & (opposite_value > 60.0)
+            eligible = rsi_entry_mask(frame, frame["opposite_rsi"])
+            frame["buy_signal"] = eligible
 
-                exit_ts = pd.to_datetime(trade["exit_time"], utc=True, errors="coerce")
-                if pd.isna(exit_ts):
-                    break
-                scan_ts = pd.to_datetime(scan["timestamp"], utc=True, errors="coerce")
-                exit_positions = np.flatnonzero(scan_ts.eq(exit_ts).to_numpy())
-                if not len(exit_positions):
-                    break
-                # Any signal at or before the exit candle arose while the position
-                # was open and is deliberately ignored.
-                exit_idx = int(exit_positions[0])
-                next_cursor = np.searchsorted(signal_indices, exit_idx + 1, side="left")
-                cursor = max(cursor, int(next_cursor))
-                if trade["exit_reason"] == "SESSION_END":
-                    break
+            cross_n = int(reclaim.sum())
+            green_n = int((reclaim & green).sum())
+            missing_n = int(missing.sum())
+            veto_n = int(veto.sum())
+            eligible_n = int(eligible.sum())
+            rsi_crosses += cross_n
+            green_crosses += green_n
+            eligible_entries += eligible_n
+            missing_pair += missing_n
+            opposite_veto += veto_n
+            day_crosses += cross_n
+            day_green += green_n
+            day_valid += eligible_n
+            day_missing += missing_n
+            day_veto += veto_n
+            rejection_counts["red_or_doji_rsi30_cross"] += int((reclaim & ~green).sum())
+            rejection_counts["missing_opposite_rsi_at_rsi30_cross"] += missing_n
+            rejection_counts["opposite_rsi_above_60_on_green_cross"] += veto_n
 
-        # Reproduce the project's existing at-most-one-trade-per-day selection
-        # rule as a second reference portfolio result.
-        first_candidates_for_baseline.sort(key=lambda item: (
-            item["distance_from_atm"], -item["entry_relative_volume"], -item["entry_oi"]
-        ))
-        if first_candidates_for_baseline:
-            chosen = first_candidates_for_baseline[0].copy()
-            for key in ("distance_from_atm", "entry_relative_volume", "entry_oi"):
-                chosen.pop(key, None)
-            daily_baseline.append(chosen)
-            for rejected in first_candidates_for_baseline[1:]:
-                rejection_counter["eligible_strike_ranked_below_daily_selection"] += 1
+            contract_trades = execute_contract(
+                frame, contract, day, lots=lots, stop_loss_pct=stop_loss_pct,
+                breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
+                slippage=slippage, charges=charges,
+            )
+            trades.extend(contract_trades)
+            audit_rows.append({
+                "trade_date": day, "side": contract["option_type"], "strike": contract["strike"],
+                "expiry": expiry, "candles": len(selected), "rsi30_crosses": cross_n,
+                "green_crosses": green_n, "missing_opposite_rsi": missing_n,
+                "opposite_rsi_above_60": veto_n, "eligible_entries": eligible_n,
+                "trades": len(contract_trades), "note": "",
+            })
 
-        day_trades = all_trades[day_trade_start:]
+        day_trades = trades[day_trade_start:]
         day_metrics = metrics(day_trades)
         daily_rows.append({
-            "trade_date": day, "atm_strike": float(atm), "expiry": expiry,
-            "mapped_contracts_scanned": day_scan_count,
-            "candles_scanned": day_candle_count,
-            "candidate_signals": day_candidate_count,
-            "valid_paired_signals": day_valid_count,
+            "trade_date": day, "atm_strike": None if pd.isna(atm) else float(atm), "expiry": expiry,
+            "mapped_contracts_scanned": len(contracts), "option_candles_scanned": day_candles,
+            "rsi30_crosses": day_crosses, "green_rsi30_crosses": day_green,
+            "eligible_entries": day_valid, "missing_opposite_rsi": day_missing,
+            "opposite_rsi_above_60": day_veto,
             "trades": day_metrics["trades"], "wins": day_metrics["wins"],
             "losses": day_metrics["losses"], "breakeven": day_metrics["breakeven"],
-            "win_rate_pct": day_metrics["win_rate_pct"],
-            "gross_pnl": day_metrics["gross_pnl"], "net_pnl": day_metrics["net_pnl"],
+            "win_rate_pct": day_metrics["win_rate_pct"], "gross_pnl": day_metrics["gross_pnl"],
+            "net_pnl": day_metrics["net_pnl"],
         })
 
-    all_frame = pd.DataFrame(all_trades)
-    baseline_frame = pd.DataFrame(daily_baseline)
-    if not all_frame.empty:
-        all_frame = all_frame.sort_values(["entry_time", "trade_date", "side", "strike"]).reset_index(drop=True)
-    if not baseline_frame.empty:
-        baseline_frame = baseline_frame.sort_values(["entry_time", "trade_date"]).reset_index(drop=True)
+    frame = pd.DataFrame(trades)
+    if not frame.empty:
+        frame = frame.sort_values(["entry_time", "trade_date", "side", "strike"]).reset_index(drop=True)
+    daily = pd.DataFrame(daily_rows)
+    strike_summary = grouped_summary(frame, ["side", "strike", "expiry"])
+    side_summary = grouped_summary(frame, ["side"])
+    date_summary = grouped_summary(frame, ["trade_date"])
+    month_data = frame.assign(month=frame["trade_date"].str[:7]) if not frame.empty else pd.DataFrame()
+    month_summary = grouped_summary(month_data, ["month"]) if not month_data.empty else pd.DataFrame()
 
+    headline = {**metrics(trades), **exposure_summary(trades)}
     summary = {
-        "dataset": {
-            "start_date": mapping["trade_date"].min() if len(mapping) else None,
-            "end_date": mapping["trade_date"].max() if len(mapping) else None,
-            "mapping_days": int(len(mapping)),
-            "source_options_file_bytes": int(config.OPTIONS_FILE.stat().st_size),
-            "option_index": json.loads(config.OPTIONS_INDEX_MANIFEST.read_text(encoding="utf-8")),
-            "manifest_contracts": int(len(catalog.manifest)),
-            "actual_contract_sessions_scanned": totals["actual_contract_sessions_scanned"],
-            "option_candles_scanned_for_mapped_contracts": totals["option_candles_scanned"],
-            "spot_candles_scanned": totals["spot_candles_scanned"],
-            "spot_days_loaded": totals["spot_days_loaded"],
-            "invalid_contract_sessions": totals["invalid_contract_sessions"],
+        "dataset": {"start_date": mapping["trade_date"].min() if len(mapping) else None,
+                    "end_date": mapping["trade_date"].max() if len(mapping) else None,
+                    "mapped_trading_days": int(len(mapping)), "source_option_candles": int(len(option_data)),
+                    "source_options_file_bytes": int(config.OPTIONS_FILE.stat().st_size),
+                    "manifest_contracts": int(len(manifest)), "mapped_contract_sessions_scanned": scanned_sessions,
+                    "mapped_option_candles_scanned": scanned_candles},
+        "strategy": {
+            "name": "RSI-only NIFTY option buying", "rsi_period": 14,
+            "rsi_calculation": "Wilder RMA seeded with the first 14-period simple average; RSI history continues across trading days for each instrument.",
+            "entry": "Selected CE/PE RSI previous candle <=30 and current confirmed candle >30; selected option candle green (close > open); same-strike/same-expiry opposite option RSI available and <=60. Exactly 60 is allowed.",
+            "entry_price": "Signal candle close.",
+            "excluded_filters": ["EMA", "VWAP", "NIFTY direction", "breakout", "ADX", "relative volume", "OI", "premium floor"],
+            "initial_stop": f"{stop_loss_pct}% below entry premium.",
+            "breakeven": f"At option RSI >= {breakeven_rsi}, move the full-position stop to entry from the next candle.",
+            "exit": f"Exit full position when selected option RSI crosses from below {exit_rsi} to >= {exit_rsi}, at that candle close; check active protective stop first; session-end exit if neither occurs.",
+            "lots": lots, "historical_lot_size": "Contract manifest lot size per instrument.",
+            "slippage_points_per_side": slippage, "charges_per_lot_round_trip": charges,
+            "overlap": "At most one position at a time per contract; different strikes can overlap.",
         },
-        "rules": {
-            "direction": "NIFTY options buying only; scan actual mapped CE and PE contracts at the exact daily mapped expiry.",
-            "mapped_strikes": "Every strike listed in daily_atm_mapping 1 min.csv with actual candle rows and a matching contract manifest entry.",
-            "entry": "Signal candle close is confirmed; buy at the next one-minute option candle OPEN. All existing NIFTY 1m/5m trend, breakout, RSI, option RSI-30 reclaim, EMA9, relative-volume, OI/premium momentum, ₹130 premium and opposite-side RSI veto conditions are retained.",
-            "initial_stop": f"{stop_loss_pct}% below entry.",
-            "breakeven": f"When selected option RSI reaches {breakeven_rsi}, move the full-position stop to entry; it becomes active from the next candle.",
-            "exit": f"Exit all lots at the stop if touched, otherwise exit at candle close when option RSI reaches {exit_rsi}; if neither occurs, close on the final session candle.",
-            "lots": lots,
-            "lot_size": "Actual historical lot_size from the contract manifest for each contract.",
-            "slippage_points_per_side": slippage,
-            "charges_per_lot_round_trip": charges,
-            "minimum_option_premium": min_premium,
-            "opposite_side_rsi_veto": opposite_rsi_block,
-            "position_overlap": "All-signals results allow overlapping positions across different strikes, but only one open position per individual strike/expiry contract. The existing one-trade-per-day reference portfolio is also reported separately.",
-        },
-        "all_signals_per_contract": {
-            **metrics(all_trades),
-            **max_concurrent_and_capital(all_trades),
-            "candidate_signals": totals["candidate_signals"],
-            "paired_rsi_valid_signals": totals["valid_paired_signals"],
-            "executed_trades": totals["filled_entries"],
-        },
-        "existing_one_trade_per_day_rule": {
-            **metrics(daily_baseline),
-            "trading_days_with_trade": int(len(daily_baseline)),
-            "maximum_trades_per_day": 1,
-            "selection_rule": "Nearest to daily ATM, then highest relative volume, then highest OI, matching run_automatic_date_range_backtest.",
-        },
-        "scan_totals": totals,
-        "rejection_counts": dict(rejection_counter),
+        "all_rsi_only_trades": headline,
+        "scan_totals": {"mapped_contract_sessions_scanned": scanned_sessions, "mapped_option_candles_scanned": scanned_candles,
+                        "rsi30_crosses": rsi_crosses, "green_rsi30_crosses": green_crosses,
+                        "eligible_entries_after_opposite_rsi": eligible_entries,
+                        "missing_opposite_rsi_at_rsi30_cross": missing_pair,
+                        "opposite_rsi_above_60_on_green_cross": opposite_veto, "executed_trades": len(trades)},
+        "rejection_counts": dict(rejection_counts),
     }
 
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    all_frame.to_csv(out / "trade_journal_all_signals.csv", index=False, encoding="utf-8-sig")
-    baseline_frame.to_csv(out / "trade_journal_one_trade_per_day.csv", index=False, encoding="utf-8-sig")
-    daily_frame = pd.DataFrame(daily_rows)
-    daily_frame.to_csv(out / "daily_summary_all_signals.csv", index=False, encoding="utf-8-sig")
-    grouped_summary(all_frame, ["side", "strike", "expiry"]).to_csv(out / "strike_summary.csv", index=False, encoding="utf-8-sig")
-    grouped_summary(all_frame, ["side"]).to_csv(out / "side_summary.csv", index=False, encoding="utf-8-sig")
-    grouped_summary(all_frame, ["trade_date"]).to_csv(out / "daily_trade_summary.csv", index=False, encoding="utf-8-sig")
-    if not all_frame.empty:
-        monthly = all_frame.assign(month=all_frame["trade_date"].str[:7])
-        grouped_summary(monthly, ["month"]).to_csv(out / "monthly_summary.csv", index=False, encoding="utf-8-sig")
-    else:
-        pd.DataFrame(columns=["month", "trades", "wins", "losses", "win_rate_pct", "net_pnl"]).to_csv(out / "monthly_summary.csv", index=False)
-    pd.DataFrame(signal_audit).to_csv(out / "signal_audit_by_contract_day.csv", index=False, encoding="utf-8-sig")
-    pd.DataFrame(skipped_days).to_csv(out / "skipped_days.csv", index=False, encoding="utf-8-sig")
-    (out / "strategy_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-    (out / "rejection_counts.json").write_text(json.dumps(dict(rejection_counter), indent=2, ensure_ascii=False), encoding="utf-8")
+    frame.to_csv(out / "trade_journal_rsi_only.csv", index=False, encoding="utf-8-sig")
+    daily.to_csv(out / "daily_summary_rsi_only.csv", index=False, encoding="utf-8-sig")
+    strike_summary.to_csv(out / "strike_summary_rsi_only.csv", index=False, encoding="utf-8-sig")
+    side_summary.to_csv(out / "side_summary_rsi_only.csv", index=False, encoding="utf-8-sig")
+    date_summary.to_csv(out / "daily_trade_summary_rsi_only.csv", index=False, encoding="utf-8-sig")
+    month_summary.to_csv(out / "monthly_summary_rsi_only.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(audit_rows).to_csv(out / "signal_audit_rsi_only.csv", index=False, encoding="utf-8-sig")
+    (out / "strategy_summary_rsi_only.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 
-    md = [
-        "# ASTRA NIFTY one-year exhaustive backtest",
-        "",
-        f"**Data period:** {summary['dataset']['start_date']} to {summary['dataset']['end_date']} ({summary['dataset']['mapping_days']} mapped sessions)",
-        f"**Option candles:** {summary['dataset']['option_index']['rows']:,} indexed rows; **contracts:** {summary['dataset']['manifest_contracts']:,}",
-        "",
-        "## Results — all qualifying signals across mapped contracts",
-        "",
-        "| Metric | Result |",
-        "|---|---:|",
+    report = [
+        "# ASTRA — one-year RSI-only NIFTY option backtest", "",
+        f"**Data period:** {summary['dataset']['start_date']} to {summary['dataset']['end_date']} ({summary['dataset']['mapped_trading_days']} mapped sessions)",
+        f"**Source option candles:** {len(option_data):,}; **mapped contract sessions scanned:** {scanned_sessions:,}", "",
+        "## RSI-only result", "", "| Metric | Result |", "|---|---:|",
+        f"| Trades | {headline['trades']} |", f"| Wins | {headline['wins']} |",
+        f"| Losses | {headline['losses']} |", f"| Breakeven | {headline['breakeven']} |",
+        f"| Win rate | {headline['win_rate_pct']}% |" if headline["win_rate_pct"] is not None else "| Win rate | Undefined — no completed trades |",
+        f"| Gross P&L | ₹{headline['gross_pnl']:,.2f} |", f"| Net P&L | ₹{headline['net_pnl']:,.2f} |",
+        f"| Profit factor | {headline['profit_factor']} |", f"| Expectancy / trade | {headline['expectancy']} |",
+        f"| Max drawdown | ₹{headline['max_drawdown']:,.2f} |",
+        f"| Max concurrent positions | {headline['max_concurrent_positions']} |",
+        f"| Peak option premium deployed | ₹{headline['peak_option_premium_deployed']:,.2f} |", "",
+        "## Signal audit", "",
+        f"- RSI-30 upward crosses: {rsi_crosses:,}", f"- Green candle crosses: {green_crosses:,}",
+        f"- Entries passing opposite RSI <=60: {eligible_entries:,}", f"- Executed trades: {len(trades):,}",
+        f"- Missing paired RSI: {missing_pair:,}", f"- Opposite RSI >60 on green RSI-30 crosses: {opposite_veto:,}", "",
+        "## Rules", "",
+        "- Entry: option RSI(14) crosses from <=30 to >30; same option candle is green; same strike and expiry opposite CE/PE RSI is available and <=60.",
+        "- No EMA, VWAP, NIFTY trend, breakout, ADX, volume, OI or premium threshold is used.",
+        f"- Entry at signal candle close; initial stop {stop_loss_pct}% below entry; RSI {breakeven_rsi} moves stop to entry from next candle; RSI cross {exit_rsi} exits at candle close.",
+        "- Wilder RSI state is carried across days for each instrument. Uses historical contract lot sizes.",
+        "- Slippage and charges are zero unless supplied; brokerage and statutory costs are not included.",
+        "- A touched active stop is prioritized over a close-based RSI exit in the same minute.", "",
+        "## Output files", "",
+        "- trade_journal_rsi_only.csv: entry/exit time, strike, side, expiry, price and P&L.",
+        "- daily_summary_rsi_only.csv: every mapped session, including no-trade days.",
+        "- strike_summary_rsi_only.csv: side/strike/expiry performance.",
+        "- side_summary_rsi_only.csv and monthly_summary_rsi_only.csv: side/month results.",
+        "- signal_audit_rsi_only.csv: RSI cross, green candle, opposite RSI, eligibility and execution counts.",
     ]
-    for key, label in [
-        ("trades", "Completed trades"), ("wins", "Winning trades"), ("losses", "Losing trades"),
-        ("breakeven", "Breakeven trades"), ("win_rate_pct", "Win rate (%)"),
-        ("gross_pnl", "Gross P&L (₹)"), ("net_pnl", "Net P&L (₹)"),
-        ("profit_factor", "Profit factor"), ("expectancy_per_trade", "Average P&L / trade (₹)"),
-        ("max_drawdown", "Maximum drawdown (₹)"), ("max_concurrent_positions", "Maximum concurrent positions"),
-        ("peak_option_premium_deployed", "Peak option premium deployed (₹)"),
-    ]:
-        md.append(f"| {label} | {summary['all_signals_per_contract'].get(key)} |")
-    md += [
-        "",
-        "## Existing ASTRA one-trade-per-day selection rule",
-        "",
-        "| Metric | Result |",
-        "|---|---:|",
-    ]
-    for key, label in [
-        ("trades", "Selected trades"), ("wins", "Winning trades"), ("losses", "Losing trades"),
-        ("breakeven", "Breakeven trades"), ("win_rate_pct", "Win rate (%)"),
-        ("gross_pnl", "Gross P&L (₹)"), ("net_pnl", "Net P&L (₹)"),
-        ("profit_factor", "Profit factor"), ("max_drawdown", "Maximum drawdown (₹)"),
-    ]:
-        md.append(f"| {label} | {summary['existing_one_trade_per_day_rule'].get(key)} |")
-    md += [
-        "",
-        "## Important methodology notes",
-        "",
-        "- The exhaustive table evaluates every qualifying one-minute entry signal on every mapped strike with actual data. It keeps at most one open position per individual contract but permits trades on different strikes to overlap.",
-        "- The one-trade-per-day result is a separate constrained reference and uses the same daily ATM / relative-volume / OI ranking as ASTRA's existing automatic backtest.",
-        "- P&L uses actual historical lot sizes and the selected lot count. Unless otherwise stated, this run uses zero slippage and zero charges; therefore P&L is before brokerage, exchange charges, STT, GST and other statutory costs.",
-        "- A position is entered at the next option candle open. When an active stop and RSI exit are both possible in one candle, the stop is evaluated first because one-minute OHLC cannot establish intrabar event ordering.",
-        "- Win rate = winning trades divided by all completed trades; breakeven trades remain in the denominator.",
-        "- These are historical paper-replay results, not a forecast or a guarantee of future returns.",
-        "",
-        "## Output files",
-        "",
-        "- `trade_journal_all_signals.csv`: every executed trade with date, side, strike, expiry, signal, entry, exit, price and P&L.",
-        "- `trade_journal_one_trade_per_day.csv`: selected trade for the existing one-per-day rule.",
-        "- `daily_summary_all_signals.csv`: all 247 mapped sessions, including zero-trade days.",
-        "- `daily_trade_summary.csv`: trade results by date.",
-        "- `strike_summary.csv`: results by side, strike and expiry.",
-        "- `side_summary.csv` and `monthly_summary.csv`: CE/PE and month breakdown.",
-        "- `signal_audit_by_contract_day.csv`: every mapped contract/day scan counts and rejected signal categories.",
-        "- `skipped_days.csv`: sessions excluded due to missing source rows or mapping.",
-    ]
-    (out / "strategy_summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (out / "strategy_summary_rsi_only.md").write_text("\n".join(report) + "\n", encoding="utf-8")
     return summary
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Exhaustive one-minute NIFTY options historical backtest.")
-    parser.add_argument("--start-date", default=None)
-    parser.add_argument("--end-date", default=None)
+    parser = argparse.ArgumentParser(description="RSI-only one-year NIFTY options backtest.")
+    parser.add_argument("--start-date")
+    parser.add_argument("--end-date")
     parser.add_argument("--lots", type=int, default=2)
     parser.add_argument("--stop-loss-pct", type=float, default=20.0)
-    parser.add_argument("--min-premium", type=float, default=130.0)
-    parser.add_argument("--opposite-rsi-block", type=float, default=60.0)
     parser.add_argument("--breakeven-rsi", type=float, default=50.0)
     parser.add_argument("--exit-rsi", type=float, default=60.0)
     parser.add_argument("--slippage-points", type=float, default=0.0)
     parser.add_argument("--charges-per-lot", type=float, default=0.0)
-    parser.add_argument("--output-dir", default="reports/one_year")
+    parser.add_argument("--output-dir", default="reports/rsi_only_one_year")
     args = parser.parse_args()
 
     if not config.OPTIONS_FILE.exists() or config.is_git_lfs_pointer(config.OPTIONS_FILE):
-        raise SystemExit("Historical options CSV is unavailable or still an LFS pointer. Check out the repository with LFS enabled.")
-    if not config.OPTIONS_PARQUET_DIR.exists() or not DataCatalog._valid_options_index():
-        if config.OPTIONS_PARQUET_DIR.exists():
-            import shutil
-            shutil.rmtree(config.OPTIONS_PARQUET_DIR)
-        rows, partitions = build_partitioned_index(config.OPTIONS_FILE, config.OPTIONS_PARQUET_DIR)
-        print(f"Built Parquet index: {rows:,} candles / {partitions:,} sessions", flush=True)
-
+        raise SystemExit("Historical options CSV is unavailable or still an LFS pointer.")
     catalog = DataCatalog()
-    days = catalog.mapping["trade_date"].map(iso_date).dropna().sort_values()
-    start = date.fromisoformat(args.start_date) if args.start_date else date.fromisoformat(days.iloc[0])
-    end = date.fromisoformat(args.end_date) if args.end_date else date.fromisoformat(days.iloc[-1])
-    summary = run_exhaustive(
-        catalog, start, end, lots=args.lots, stop_loss_pct=args.stop_loss_pct,
-        min_premium=args.min_premium, opposite_rsi_block=args.opposite_rsi_block,
-        breakeven_rsi=args.breakeven_rsi, exit_rsi=args.exit_rsi,
-        slippage=args.slippage_points, charges=args.charges_per_lot,
-        output_dir=args.output_dir,
+    dates = catalog.mapping["trade_date"].map(iso_date).dropna().sort_values()
+    start = date.fromisoformat(args.start_date) if args.start_date else date.fromisoformat(dates.iloc[0])
+    end = date.fromisoformat(args.end_date) if args.end_date else date.fromisoformat(dates.iloc[-1])
+    result = run_rsi_only_backtest(
+        catalog, start_date=start, end_date=end, lots=args.lots,
+        stop_loss_pct=args.stop_loss_pct, breakeven_rsi=args.breakeven_rsi, exit_rsi=args.exit_rsi,
+        slippage=args.slippage_points, charges=args.charges_per_lot, output_dir=args.output_dir,
     )
-    print(json.dumps({
-        "dataset": summary["dataset"],
-        "all_signals_per_contract": summary["all_signals_per_contract"],
-        "existing_one_trade_per_day_rule": summary["existing_one_trade_per_day_rule"],
-        "scan_totals": summary["scan_totals"],
-    }, indent=2, ensure_ascii=False, default=str), flush=True)
+    print(json.dumps(result, indent=2, ensure_ascii=False, default=str), flush=True)
 
 
 if __name__ == "__main__":
