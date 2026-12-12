@@ -392,7 +392,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                     "selected_option_rsi": float(event["option_rsi"]),
                     "opposite_option_rsi": float(event["opposite_option_rsi"]),
                     "reason_code": "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-                    "reason": f"{option_type} RSI touched/reclaimed 30 while opposite-side RSI was at/above {opposite_rsi_block}; entry rejected.",
+                    "reason": f"{option_type} RSI touched/reclaimed 30 while opposite-side RSI was above {opposite_rsi_block}; entry rejected.",
                 })
             veto_rows = scan[scan["opposite_rsi_rejected_signal"]]
             if not veto_rows.empty:
@@ -407,18 +407,12 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                                breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi)
         if trade is None:
             if not scan.empty and scan["buy_signal"].any():
-                signal_idx = int(scan.index[scan["buy_signal"]][0])
-                entry_idx = signal_idx + 1
-                if entry_idx < len(scan) and float(scan.loc[entry_idx, "option_open"]) < min_option_premium:
-                    rejection_counts["entry_premium_below_floor"] += 1
-                    rejected_scenarios.append({
-                        "trade_date": day, "timestamp": str(scan.loc[entry_idx, "timestamp"]),
-                        "side": option_type, "strike": strike, "expiry": expiry,
-                        "option_premium": float(scan.loc[entry_idx, "option_open"]),
-                        "minimum_option_premium": min_option_premium,
-                        "reason_code": "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                        "reason": f"Next-candle entry open is below ₹{min_option_premium:.2f}; entry rejected.",
-                    })
+                rejected_scenarios.append({
+                    "trade_date": day, "timestamp": str(scan.iloc[-1]["timestamp"]),
+                    "side": option_type, "strike": strike, "expiry": expiry,
+                    "reason_code": "NO_POST_ENTRY_CANDLE",
+                    "reason": "No later candle was available to manage a signal on the final candle.",
+                })
             if not scan.empty and not scan["buy_signal"].any():
                 rejection_counts["no_complete_entry_confirmation"] += 1
             if not scan.empty:
@@ -667,14 +661,16 @@ def run_automatic_date_range_backtest(
                     })
                 if not veto_rows.empty or not premium_candidates.empty or not trap_rows.empty:
                     continue
-                rejection_counts["no_complete_entry_confirmation"] += 1
+                red_crosses = scan["option_rsi_30_reclaim"] & ~scan["green_candle"]
+                rejection_counts["no_complete_entry_confirmation"] += int(red_crosses.sum())
                 add_rejection({
                     "trade_date": day, "side": side, "strike": strike, "expiry": expiry,
-                    "reason_code": "NO_COMPLETE_ENTRY_CONFIRMATION",
-                    "reason": "No complete NIFTY trend/breakout, option RSI-30 reclaim, volume and OI confirmation.",
-                    "rsi_30_reclaim_events": int(scan["option_rsi_30_reclaim"].sum()),
-                    "trend_confirmed_bars": int((scan["regime"].isin(["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"])).sum()),
-                    "opposite_rsi_veto_bars": int(scan["opposite_rsi_veto"].sum()),
+                    "reason_code": "NO_RSI_ONLY_ENTRY_CONFIRMATION",
+                    "reason": "No green candle confirmed an upward option RSI-30 cross with valid paired opposite-side RSI.",
+                    "rsi30_crosses": int(scan["option_rsi_30_reclaim"].sum()),
+                    "green_rsi30_crosses": int((scan["option_rsi_30_reclaim"] & scan["green_candle"]).sum()),
+                    "opposite_rsi_missing": int(scan["opposite_rsi_missing_signal"].sum()),
+                    "opposite_rsi_above_60": int(scan["opposite_rsi_rejected_signal"].sum()),
                 })
                 continue
 
