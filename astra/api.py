@@ -26,7 +26,7 @@ def home():
 @app.get("/api/health")
 def health():
     result = catalog.health()
-    result["status"] = "ok" if result["spot_file"] and result["options_file"] and result["manifest_file"] else "needs_data"
+    result["status"] = "ok" if result["spot_file"] and result["options_file"] and not result["options_lfs_pointer"] and result["manifest_file"] else "needs_data"
     if result["spot_file"]:
         ds = catalog.dates()
         result.update({"spot_dates": len(ds), "dataset_first_date": ds[0] if ds else None, "dataset_last_date": ds[-1] if ds else None})

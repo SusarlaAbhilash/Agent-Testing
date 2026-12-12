@@ -17,8 +17,8 @@ class DataCatalog:
     def _require(path: Path, label: str) -> None:
         if not path.exists():
             raise DataUnavailable(f"{label} not found: {path}. Check ASTRA_DATA_DIR and Git LFS checkout.")
-        if path.suffix.lower() == ".csv" and path.stat().st_size < 100:
-            raise DataUnavailable(f"{label} appears to be a Git LFS pointer or empty file: {path}. Run git lfs pull.")
+        if path.suffix.lower() == ".csv" and (path.stat().st_size == 0 or config.is_git_lfs_pointer(path)):
+            raise DataUnavailable(f"{label} is empty or is still a Git LFS pointer: {path}. Run git lfs pull.")
 
     @property
     def spot(self):
@@ -156,7 +156,7 @@ class DataCatalog:
     def health(self):
         return {"spot_file": config.SPOT_FILE.exists(), "futures_reference_file": config.FUTURES_FILE.exists(),
             "options_file": config.OPTIONS_FILE.exists(),
-            "options_lfs_pointer": config.OPTIONS_FILE.exists() and config.OPTIONS_FILE.stat().st_size < 100,
+            "options_lfs_pointer": config.is_git_lfs_pointer(config.OPTIONS_FILE),
             "manifest_file": config.MANIFEST_FILE.exists(), "daily_mapping_file": config.DAILY_MAPPING_FILE.exists(),
             "options_parquet_indexed": config.OPTIONS_PARQUET_DIR.exists() and any(config.OPTIONS_PARQUET_DIR.rglob("*.parquet")),
             "live_order_routing_enabled": False}

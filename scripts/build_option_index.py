@@ -8,7 +8,7 @@ from astra import config
 
 def main() -> None:
     source = config.OPTIONS_FILE
-    if not source.exists() or source.stat().st_size < 100:
+    if not source.exists() or source.stat().st_size == 0 or config.is_git_lfs_pointer(source):
         raise SystemExit(f"Options CSV missing or still an LFS pointer: {source}. Run git lfs pull first.")
     config.CACHE_ROOT.mkdir(parents=True, exist_ok=True)
     config.OPTIONS_PARQUET_DIR.mkdir(parents=True, exist_ok=True)
