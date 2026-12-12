@@ -474,8 +474,8 @@ def run_automatic_date_range_backtest(
         raise ValueError("start_date must be on or before end_date")
     if option_type not in ("CE", "PE", "BOTH"):
         raise ValueError("option_type must be CE, PE or BOTH")
-    if min_option_premium < 0 or opposite_rsi_block <= 0:
-        raise ValueError("Invalid minimum premium or opposite-side RSI threshold")
+    if opposite_rsi_block < 0:
+        raise ValueError("Opposite-side RSI threshold cannot be negative")
 
     mapping = catalog.mapping.copy()
     mapping["trade_date"] = mapping["trade_date"].map(_iso_date)
