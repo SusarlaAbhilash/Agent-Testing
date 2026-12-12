@@ -57,7 +57,10 @@ def wilder_rsi(values: pd.Series, period: int = 14) -> pd.Series:
 def rsi_entry_mask(option: pd.DataFrame, opposite_rsi: pd.Series) -> pd.Series:
     """Only entry conditions: RSI crosses above 30, green option candle, opposite RSI <= 60."""
     current = pd.to_numeric(option["rsi"], errors="coerce")
-    previous = current.shift(1)
+    previous = (
+        pd.to_numeric(option["previous_rsi"], errors="coerce")
+        if "previous_rsi" in option else current.shift(1)
+    )
     opposite = pd.to_numeric(opposite_rsi, errors="coerce")
     green = pd.to_numeric(option["close"], errors="coerce") > pd.to_numeric(option["open"], errors="coerce")
     return ((previous <= 30.0) & (current > 30.0) & green & opposite.notna() & (opposite <= 60.0)).fillna(False)
@@ -132,6 +135,7 @@ def read_all_option_candles(catalog):
     frame["trade_date"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
     frame = frame.sort_values(["instrument_key", "timestamp"]).reset_index(drop=True)
     frame["rsi"] = frame.groupby("instrument_key", sort=False)["close"].transform(lambda prices: wilder_rsi(prices, 14))
+    frame["previous_rsi"] = frame.groupby("instrument_key", sort=False)["rsi"].shift(1)
     return frame
 
 
@@ -166,7 +170,7 @@ def execute_contract(frame, contract, day, *, lots, stop_loss_pct, breakeven_rsi
         for idx in range(entry_idx + 1, len(frame)):
             row = frame.iloc[idx]
             current_rsi = pd.to_numeric(pd.Series([row["rsi"]]), errors="coerce").iloc[0]
-            previous_rsi = pd.to_numeric(pd.Series([frame.iloc[idx - 1]["rsi"]]), errors="coerce").iloc[0]
+            previous_rsi = pd.to_numeric(pd.Series([row.get("previous_rsi")]), errors="coerce").iloc[0]
             # A stop already active before this candle is checked before close-based RSI exit.
             if float(row["low"]) <= stop:
                 exit_idx = idx
@@ -292,7 +296,7 @@ def run_rsi_only_backtest(catalog, *, start_date, end_date, lots, stop_loss_pct,
             if opposite is None or opposite.empty:
                 rejection_counts["missing_opposite_contract"] += 1
                 continue
-            frame = selected[["timestamp", "open", "high", "low", "close", "rsi"]].merge(
+            frame = selected[["timestamp", "open", "high", "low", "close", "rsi", "previous_rsi"]].merge(
                 opposite[["timestamp", "rsi"]].rename(columns={"rsi": "opposite_rsi"}),
                 on="timestamp", how="left", validate="one_to_one"
             ).sort_values("timestamp").reset_index(drop=True)
