@@ -54,3 +54,49 @@ def test_stop_precedes_target_on_ambiguous_minute_bar():
 def test_no_signal_returns_none():
     data = frame([{"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55}])
     assert simulate_trade(data, lots=2, lot_size=65) is None
+
+
+class FakeRangeCatalog:
+    def __init__(self):
+        self.requested_key = None
+        self.mapping = pd.DataFrame([{
+            "trade_date": "2026-05-04", "atm_strike": 25000, "strike_step": 50, "expiry": "2026-05-28"
+        }])
+
+    def available_contracts(self, trade_date, option_type):
+        return [
+            {"instrument_key": "wrong-expiry", "trading_symbol": "wrong", "strike": 25000,
+             "expiry": "2026-05-21", "lot_size": 65},
+            {"instrument_key": "right-expiry", "trading_symbol": "NIFTY 25000 CE 28 MAY",
+             "strike": 25000, "expiry": "2026-05-28", "lot_size": 65},
+        ]
+
+    def spot_candles(self, trade_date):
+        return self.candles(25000, 2, 1000)
+
+    def option_candles(self, trade_date, instrument_key):
+        self.requested_key = instrument_key
+        return self.candles(100, 1, 1000, option=True)
+
+    @staticmethod
+    def candles(start, step, volume, option=False):
+        ts = pd.date_range("2026-05-04 09:15", periods=120, freq="min", tz="Asia/Kolkata")
+        close = [start + i * step for i in range(len(ts))]
+        return [{"timestamp": str(t), "open": p, "high": p + 2, "low": p - 2,
+                 "close": p, "volume": volume, "oi": 10000 + i * 10}
+                for i, (t, p) in enumerate(zip(ts, close))]
+
+
+def test_range_backtest_selects_exact_mapped_expiry_and_real_contract_key():
+    from datetime import date
+    from astra.backtest import run_date_range_backtest
+
+    catalog = FakeRangeCatalog()
+    result = run_date_range_backtest(
+        catalog, start_date=date(2026, 5, 4), end_date=date(2026, 5, 4),
+        option_type="CE", strike_offset=0, lots=2,
+    )
+    assert catalog.requested_key == "right-expiry"
+    assert result["mapping_days"] == 1
+    assert result["trades_count"] == 0
+    assert result["skipped_days"] == 1
