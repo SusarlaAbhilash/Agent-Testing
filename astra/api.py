@@ -11,6 +11,7 @@ from . import config
 from .indicators import add_option_indicators
 from .backtest import build_signal_frame, collect_rejected_scenarios, run_automatic_date_range_backtest, run_date_range_backtest, simulate_trade
 from .research import run_walk_forward
+from .manual_testing import build_manual_testing_session
 
 app = FastAPI(title="ASTRA NIFTY Options Research", version="0.1.0",
               description="Historical NIFTY options analysis and paper backtesting. No live order routing.")
@@ -29,6 +30,10 @@ async def data_unavailable_handler(_, exc: DataUnavailable):
 @app.get("/", include_in_schema=False)
 def home():
     return FileResponse(config.REPOSITORY_ROOT / "astra" / "static" / "index.html")
+
+@app.get("/testing", include_in_schema=False)
+def manual_testing_page():
+    return FileResponse(config.REPOSITORY_ROOT / "astra" / "static" / "testing.html")
 
 @app.get("/api/health")
 def health():
@@ -64,6 +69,48 @@ def option_candles(trade_date: date = Query(...), instrument_key: str = Query(..
     if not candles: raise HTTPException(status_code=404, detail="No actual option candles for this contract/date.")
     return {"trade_date": trade_date.isoformat(), "instrument_key": instrument_key, "candles": candles, "count": len(candles)}
 
+
+
+@app.get("/api/testing/session")
+def manual_testing_session(
+    trade_date: date = Query(...),
+    ce_instrument_key: str = Query(..., min_length=1),
+    pe_instrument_key: str = Query(..., min_length=1),
+):
+    """Return date-specific NIFTY, paired CE and PE one-minute candles with Pine-style signals."""
+    _require_option_index()
+    day = trade_date.isoformat()
+    ce_contract = next(
+        (item for item in catalog.available_contracts(day, "CE")
+         if item["instrument_key"] == ce_instrument_key),
+        None,
+    )
+    pe_contract = next(
+        (item for item in catalog.available_contracts(day, "PE")
+         if item["instrument_key"] == pe_instrument_key),
+        None,
+    )
+    if ce_contract is None or pe_contract is None:
+        raise HTTPException(
+            status_code=404,
+            detail="The selected CE or PE has no actual one-minute candles on this date.",
+        )
+    if abs(float(ce_contract["strike"]) - float(pe_contract["strike"])) >= 0.01:
+        raise HTTPException(status_code=422, detail="CE and PE must have the same strike.")
+    if str(ce_contract["expiry"])[:10] != str(pe_contract["expiry"])[:10]:
+        raise HTTPException(status_code=422, detail="CE and PE must have the same exact expiry.")
+    spot = pd.DataFrame(catalog.spot_candles(day))
+    ce = pd.DataFrame(catalog.option_candles(day, ce_instrument_key))
+    pe = pd.DataFrame(catalog.option_candles(day, pe_instrument_key))
+    if spot.empty or ce.empty or pe.empty:
+        raise HTTPException(status_code=404, detail="NIFTY, CE and PE candles must all be present for the selected date.")
+    try:
+        return build_manual_testing_session(
+            spot, ce, pe, trade_date=day,
+            ce_contract=ce_contract, pe_contract=pe_contract,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @app.get("/api/chain/snapshot")
 def chain_snapshot(
