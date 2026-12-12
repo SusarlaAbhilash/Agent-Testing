@@ -13,6 +13,7 @@ class DataCatalog:
     """Reads actual candles; the selector excludes manifest-only contracts with no rows."""
     def __init__(self):
         self._spot = self._futures = self._manifest = self._mapping = self._conn = None
+        self._option_history_cache: dict[str, pd.DataFrame] = {}
 
     @staticmethod
     def _require(path: Path, label: str) -> None:
@@ -183,6 +184,56 @@ class DataCatalog:
         frame = self._db().execute(sql, [instrument_key, trade_date]).fetchdf()
         return frame.astype(object).where(pd.notna(frame), None).to_dict("records")
 
+
+    def spot_history_candles(self, trade_date: str) -> pd.DataFrame:
+        """Return spot candles through the selected date for continuous RSI warm-up."""
+        frame = self.spot[self.spot["trade_date"] <= trade_date].copy()
+        future = self.futures[self.futures["trade_date"] <= trade_date][
+            ["timestamp", "close", "volume", "vwap_session"]
+        ].copy()
+        if not future.empty:
+            future = future.rename(columns={
+                "close": "future_close", "volume": "future_volume", "vwap_session": "future_vwap"
+            })
+            frame = frame.merge(future, on="timestamp", how="left")
+            basis = pd.to_numeric(frame["close"], errors="coerce") - pd.to_numeric(frame["future_close"], errors="coerce")
+            frame["vwap_proxy"] = pd.to_numeric(frame["future_vwap"], errors="coerce") + basis
+            frame.loc[pd.to_numeric(frame["future_volume"], errors="coerce").fillna(0) <= 0, "vwap_proxy"] = float("nan")
+            frame["vwap_proxy"] = frame["vwap_proxy"].ffill()
+        else:
+            frame["vwap_proxy"] = float("nan")
+        frame["timestamp"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").astype(str)
+        columns = ["timestamp", "open", "high", "low", "close", "volume", "vwap_proxy"]
+        out = frame[columns].copy()
+        return out.astype(object).where(pd.notna(out), None)
+
+    def option_history_candles(self, trade_date: str, instrument_key: str) -> pd.DataFrame:
+        """Return one contract's history up to trade_date, preserving RSI state across sessions."""
+        key = str(instrument_key)
+        if key not in self._option_history_cache:
+            cols = self._columns()
+            instrument = self._ident(cols["instrument_key"])
+            timestamp = self._ident(cols["timestamp"])
+            selected = [f"CAST({timestamp} AS VARCHAR) AS timestamp"]
+            for name in ("open", "high", "low", "close", "volume", "oi"):
+                selected.append(
+                    f"TRY_CAST({self._ident(cols[name])} AS DOUBLE) AS {name}"
+                    if name in cols else f"NULL::DOUBLE AS {name}"
+                )
+            sql = (
+                f"SELECT {', '.join(selected)} FROM option_source "
+                f"WHERE CAST({instrument} AS VARCHAR)=? ORDER BY {timestamp}"
+            )
+            history = self._db().execute(sql, [key]).fetchdf()
+            history["timestamp"] = pd.to_datetime(history["timestamp"], utc=True, errors="coerce")
+            history = history.dropna(subset=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
+            self._option_history_cache[key] = history
+
+        history = self._option_history_cache[key]
+        if history.empty:
+            return history.copy()
+        local_dates = history["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+        return history.loc[local_dates.le(trade_date)].copy().reset_index(drop=True)
 
     def option_day_candles(self, trade_date: str) -> pd.DataFrame:
         """Load all actual option candles for one session from Parquet or CSV."""
