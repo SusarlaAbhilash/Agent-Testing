@@ -135,3 +135,31 @@ def test_chain_snapshot_returns_empty_when_selected_expiry_has_no_rows(tmp_path,
     result = DataCatalog().option_chain_snapshot(d1, ts, "2026-06-04")
     assert result["count"] == 0
     assert result["contracts"] == []
+
+def test_parquet_index_is_not_trusted_without_matching_completion_marker(tmp_path, monkeypatch):
+    options = tmp_path / "options.csv"
+    options.write_text("timestamp,instrument_key,open,high,low,close,volume,oi\\n2026-05-04,CE1,1,1,1,1,1,1\\n", encoding="utf-8")
+    parquet_dir = tmp_path / "options_parquet"
+    partition = parquet_dir / "trade_date=2026-05-04"
+    partition.mkdir(parents=True)
+    (partition / "partial.parquet").write_bytes(b"partial")
+    monkeypatch.setattr(config, "OPTIONS_FILE", options)
+    monkeypatch.setattr(config, "OPTIONS_PARQUET_DIR", parquet_dir)
+    monkeypatch.setattr(config, "OPTIONS_INDEX_MANIFEST", parquet_dir / "_index_manifest.json")
+    assert DataCatalog._valid_options_index() is False
+
+def test_parquet_index_source_fingerprint_mismatch_is_rejected(tmp_path, monkeypatch):
+    import json
+    options = tmp_path / "options.csv"
+    options.write_text("timestamp,instrument_key,open,high,low,close,volume,oi\\n2026-05-04,CE1,1,1,1,1,1,1\\n", encoding="utf-8")
+    stat = options.stat()
+    parquet_dir = tmp_path / "options_parquet"
+    partition = parquet_dir / "trade_date=2026-05-04"
+    partition.mkdir(parents=True)
+    (partition / "data.parquet").write_bytes(b"parquet")
+    marker = parquet_dir / "_index_manifest.json"
+    marker.write_text(json.dumps({"source_size": stat.st_size + 1, "source_mtime_ns": stat.st_mtime_ns, "rows": 1, "partitions": 1}))
+    monkeypatch.setattr(config, "OPTIONS_FILE", options)
+    monkeypatch.setattr(config, "OPTIONS_PARQUET_DIR", parquet_dir)
+    monkeypatch.setattr(config, "OPTIONS_INDEX_MANIFEST", marker)
+    assert DataCatalog._valid_options_index() is False
