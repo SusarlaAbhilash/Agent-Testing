@@ -32,3 +32,10 @@ def test_pine_runner_does_not_reissue_first_target_after_partial_fill():
     assert "var bool firstTargetComplete = false" in source
     assert "if not firstTargetComplete" in source
     assert "strategy.opentrades > observedOpenTrades" in source
+
+def test_five_minute_pine_variant_requires_five_minute_option_chart():
+    five_minute = PINE.with_name("ASTRA_NIFTY_Option_Tester_5m_v6.pine").read_text(encoding="utf-8")
+    assert five_minute.startswith("//@version=6")
+    assert 'request.security(niftySymbol, "5", f_five_minute_context()' in five_minute
+    assert "timeframe.multiplier == 5" in five_minute
+    assert "strategy.short" not in five_minute
