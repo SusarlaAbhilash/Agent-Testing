@@ -79,7 +79,7 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="field"><label for="strikeOffset">Strike offset from daily ATM (steps)</label><input id="strikeOffset" type="number" min="-10" max="10" value="0"></div>
 <div class="field"><label for="lots">Lots</label><input id="lots" type="number" min="1" max="10" value="2"></div>
 <div class="field"><label for="stopPct">Initial stop loss (%)</label><input id="stopPct" type="number" min="1" max="80" value="20"></div>
-<div class="field"><label for="minOptionPremium">Minimum option premium (₹)</label><input id="minOptionPremium" type="number" min="0" value="130"></div>
+<div class="field"><label for="minOptionPremium">Minimum premium for contract shortlist (₹; not an RSI signal filter)</label><input id="minOptionPremium" type="number" min="0" value="130"></div>
 <div class="field"><label for="rsiBreakeven">Move stop to cost at option RSI</label><input id="rsiBreakeven" type="number" min="1" max="99" value="50"></div>
 <div class="field"><label for="rsiExit">Exit remaining trade at option RSI</label><input id="rsiExit" type="number" min="1" max="100" value="60"></div>
 <div class="field"><button id="rangeRun">RUN DATE-RANGE PAPER BACKTEST</button></div>
@@ -87,7 +87,7 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <h2>AUTOMATIC STRIKE SCAN</h2>
 <div class="field"><label for="autoSide">Options to scan</label><select id="autoSide"><option value="BOTH">CE + PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></div>
 <div class="field"><button id="autoRun">RUN AUTOMATIC BACKTEST · ALL MAPPED STRIKES</button></div>
-<div class="warning">Scans actual contracts for the selected expiry. The ₹130 filter is option premium, not NIFTY strike price. CE/PE RSI conflicts and other rejected setups are logged below.</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<div class="warning">Scans actual mapped CE/PE contracts using RSI-only signals. No EMA, VWAP, breakout, volume or OI filters are used. Opposite RSI above 60 is logged as a rejected setup.</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
 <h2>ROLLING WALK-FORWARD RESEARCH</h2>
 <div class="field"><label for="wfTrainMonths">Training window (months)</label><input id="wfTrainMonths" type="number" min="1" max="12" value="3"></div>
 <div class="field"><label for="wfTestMonths">Out-of-sample test (months)</label><input id="wfTestMonths" type="number" min="1" max="6" value="1"></div>
@@ -96,7 +96,7 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="warning">Uses earlier windows to select parameters. A fold with weak training evidence remains NO TRADE.</div>
 <div id="health" class="muted">Checking dataset…</div><div id="message" class="error"></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div class="muted">Contracts appear only when actual option candles exist on the selected date and match the contract manifest.</div></aside>
-<section class="content"><div class="statgrid"><div class="stat"><small>NIFTY SPOT</small><strong id="spotPrice">—</strong></div><div class="stat"><small>OPTION LTP</small><strong id="optionPrice">—</strong></div><div class="stat"><small>RSI CONTEXT</small><strong id="rsi">1m + completed 5m</strong></div><div class="stat"><small>MARKET REGIME</small><strong id="regime">—</strong></div></div>
+<section class="content"><div class="statgrid"><div class="stat"><small>NIFTY SPOT</small><strong id="spotPrice">—</strong></div><div class="stat"><small>OPTION LTP</small><strong id="optionPrice">—</strong></div><div class="stat"><small>BUILT-IN STRATEGY</small><strong id="rsi">OPTION RSI(14) ONLY</strong></div><div class="stat"><small>MARKET REGIME</small><strong id="regime">—</strong></div></div>
 <div class="panel"><h2>NIFTY 1-MINUTE PRICE</h2><div class="chartbox"><svg id="spotChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
 <div class="panel"><h2>SELECTED OPTION · 1-MINUTE PRICE</h2><div class="chartbox"><svg id="optionChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
 <div class="panel"><h2>HISTORICAL OPTION CHAIN · SELECTED EXPIRY</h2>
