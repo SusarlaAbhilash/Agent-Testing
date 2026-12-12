@@ -98,13 +98,7 @@ def build_signal_frame(
         & (frame["opposite_option_rsi"] <= opposite_rsi_block)
     ).fillna(False)
 
-    # These are diagnostics for older reports; they are never strategy gates.
     frame["regime"] = "RSI_ONLY"
-    frame["option_ema_9"] = np.nan
-    frame["relative_volume"] = np.nan
-    frame["oi_change"] = np.nan
-    frame["premium_change"] = np.nan
-    frame["breakout_level"] = np.nan
     frame["side"] = side
     return frame
 
