@@ -207,9 +207,12 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
             continue
         strike = float(row["atm_strike"]) + int(strike_offset) * float(row["strike_step"])
         expiry = _iso_date(row.get("expiry"))
+        if expiry is None:
+            skipped.append({"trade_date": day, "reason": "Exact expiry is missing from daily mapping; contract selection is blocked."})
+            continue
         choices = catalog.available_contracts(day, option_type)
         matches = [c for c in choices if abs(float(c["strike"]) - strike) < 0.01
-                   and (expiry is None or _iso_date(c["expiry"]) == expiry)]
+                   and _iso_date(c["expiry"]) == expiry]
         if not matches:
             skipped.append({"trade_date": day, "reason": "Requested strike/expiry has no actual candles.",
                             "strike": strike, "expiry": expiry})
