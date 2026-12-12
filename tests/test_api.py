@@ -22,7 +22,7 @@ class FakeCatalog:
             self._spot.append({
                 "timestamp": ts.isoformat(), "open": close - 0.2,
                 "high": close + 1.0, "low": close - 1.0, "close": close,
-                "volume": 1000 + i, "vwap_proxy": close - 0.1,
+                "volume": 1000 + i,
             })
             for key, base, drift in (("CE-25000", 150.0, 0.2), ("PE-25000", 160.0, -0.1)):
                 option_close = base + i * drift
