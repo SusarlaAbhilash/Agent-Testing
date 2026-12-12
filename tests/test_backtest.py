@@ -54,7 +54,7 @@ def test_rsi_50_moves_full_position_stop_to_cost_and_no_price_target_exists():
     ])
     trade = simulate_trade(data, lots=2, lot_size=65)
     assert trade["entry_price"] == 102
-    assert trade["breakeven_triggered"] is True
+    assert bool(trade["breakeven_triggered"]) is True
     assert trade["exit_reason"] == "BREAKEVEN_STOP"
     assert trade["exit_fills"][0]["price"] == 102
     assert trade["exit_fills"][0]["lots"] == 2
@@ -133,7 +133,7 @@ def test_opposite_option_rsi_strictly_above_60_blocks_exact_rsi_reclaim(monkeypa
     result = build_signal_frame(pd.DataFrame(), selected, "PE", opposite_option=opposite)
     assert result["candidate_signal"].tolist() == [False, True]
     assert result["buy_signal"].tolist() == [False, False]
-    assert result.loc[1, "opposite_rsi_veto"] is True
+    assert bool(result.loc[1, "opposite_rsi_veto"]) is True
 
 
 def test_red_candle_does_not_create_entry_even_when_rsi_reclaims_30(monkeypatch):
@@ -146,9 +146,9 @@ def test_red_candle_does_not_create_entry_even_when_rsi_reclaims_30(monkeypatch)
     opposite = selected.assign(test_rsi=[45, 45])
     monkeypatch.setattr(backtest, "add_option_indicators", lambda f: f.assign(rsi_option=f["test_rsi"]))
     result = build_signal_frame(pd.DataFrame(), selected, "CE", opposite_option=opposite)
-    assert result.loc[1, "option_rsi_30_reclaim"] is True
-    assert result.loc[1, "green_candle"] is False
-    assert result.loc[1, "buy_signal"] is False
+    assert bool(result.loc[1, "option_rsi_30_reclaim"]) is True
+    assert bool(result.loc[1, "green_candle"]) is False
+    assert bool(result.loc[1, "buy_signal"]) is False
 
 
 class FakeRangeCatalog:
