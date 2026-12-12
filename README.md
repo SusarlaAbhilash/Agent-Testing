@@ -71,7 +71,7 @@ Minute OHLC cannot reveal intrabar event ordering; if a stop and target are both
 
 ## Historical option-chain snapshot
 
-`GET /api/chain/snapshot?trade_date=YYYY-MM-DD&timestamp=ISO-8601` builds an as-of snapshot for the exact expiry in the daily mapping. It summarizes CE/PE open interest, the OI change since each contract's previous available candle, traded volume, OI/volume PCR, largest OI strikes and stale contracts. These are candle-derived fields, not live quotes. Historical bid/ask, IV and Greeks are unavailable in the source files.
+`GET /api/chain/snapshot?trade_date=YYYY-MM-DD&timestamp=ISO-8601&expiry=YYYY-MM-DD` builds an as-of snapshot for the requested expiry. When expiry is omitted, ASTRA uses the exact expiry in the daily mapping. The dashboard passes the selected contract's expiry. It summarizes CE/PE open interest, the OI change since each contract's previous available candle, traded volume, OI/volume PCR, largest OI strikes and stale contracts. These are candle-derived fields, not live quotes. Historical bid/ask, IV and Greeks are unavailable in the source files.
 
 ## Dataset integrity audit
 
