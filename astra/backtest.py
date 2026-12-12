@@ -15,6 +15,7 @@ def build_signal_frame(
     *,
     opposite_option: pd.DataFrame | None = None,
     opposite_rsi_block: float = 60.0,
+    trade_date: str | None = None,
 ) -> pd.DataFrame:
     """Pure RSI-only option-buy signals. Spot candles are accepted for API compatibility only."""
     if side not in ("CE", "PE"):
@@ -100,6 +101,9 @@ def build_signal_frame(
 
     frame["regime"] = "RSI_ONLY"
     frame["side"] = side
+    if trade_date is not None:
+        session_date = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+        frame = frame.loc[session_date == trade_date].reset_index(drop=True)
     return frame
 
 
@@ -294,6 +298,14 @@ def simulate_trade(
 def _iso_date(value) -> str | None:
     parsed = pd.to_datetime(value, errors="coerce")
     return None if pd.isna(parsed) else parsed.date().isoformat()
+
+
+def _contract_history(catalog, trade_date: str, instrument_key: str) -> pd.DataFrame:
+    """Use continuous per-instrument history when available; keep fixture adapters compatible."""
+    loader = getattr(catalog, "option_candles_history", None)
+    if callable(loader):
+        return pd.DataFrame(loader(trade_date, instrument_key))
+    return pd.DataFrame(catalog.option_candles(trade_date, instrument_key))
 
 
 def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option_type: str,
