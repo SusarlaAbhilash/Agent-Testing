@@ -9,7 +9,7 @@ from .data import DataCatalog, DataUnavailable
 from .strategy import analyze_latest
 from . import config
 from .indicators import add_option_indicators
-from .backtest import build_signal_frame, run_automatic_date_range_backtest, run_date_range_backtest, simulate_trade
+from .backtest import build_signal_frame, collect_rejected_scenarios, run_automatic_date_range_backtest, run_date_range_backtest, simulate_trade
 from .research import run_walk_forward
 
 app = FastAPI(title="ASTRA NIFTY Options Research", version="0.1.0",
@@ -197,23 +197,11 @@ def contract_backtest(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if trade is None:
-        rejected = []
-        if not scan.empty:
-            for _, event in scan[scan["rsi_30_reclaim_blocked"]].head(20).iterrows():
-                rejected.append({
-                    "timestamp": str(event["timestamp"]), "side": side, "strike": contract["strike"],
-                    "selected_option_rsi": float(event["option_rsi"]),
-                    "opposite_option_rsi": float(event["opposite_option_rsi"]),
-                    "reason_code": "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-                    "reason": f"{side} RSI reclaimed 30 while {opposite_side} RSI was at/above {opposite_rsi_block}.",
-                })
-            for _, event in scan[scan["premium_rejected_signal"]].head(20).iterrows():
-                rejected.append({
-                    "timestamp": str(event["timestamp"]), "side": side, "strike": contract["strike"],
-                    "option_premium": float(event["option_close"]), "minimum_option_premium": min_option_premium,
-                    "reason_code": "OPTION_PREMIUM_BELOW_FLOOR",
-                    "reason": f"Signal candle premium was below ₹{min_option_premium:.2f}. Entry price is checked at next open.",
-                })
+        rejected = collect_rejected_scenarios(
+            scan, side=side, strike=float(contract["strike"]), expiry=str(contract["expiry"]),
+            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            max_samples=50,
+        )
         return {
             "status": "NO_TRADE", "trade_date": trade_date.isoformat(), "instrument_key": instrument_key,
             "trading_symbol": contract["trading_symbol"], "strike": contract["strike"], "expiry": contract["expiry"],
