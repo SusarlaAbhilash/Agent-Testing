@@ -9,7 +9,7 @@ from .data import DataCatalog, DataUnavailable
 from .strategy import analyze_latest
 from . import config
 from .indicators import add_option_indicators
-from .backtest import run_date_range_backtest
+from .backtest import build_signal_frame, run_date_range_backtest, simulate_trade
 from .research import run_walk_forward
 
 app = FastAPI(title="ASTRA NIFTY Options Research", version="0.1.0",
@@ -100,40 +100,59 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
         "basis_adjusted_futures_vwap_proxy": True, "historical_bid_ask": False, "historical_iv": False, "historical_greeks": False}}
 
 @app.get("/api/backtest/contract")
-def contract_backtest(trade_date: date = Query(...), instrument_key: str = Query(..., min_length=1),
-                      side: Literal["CE", "PE"] = Query(...), stop_loss_pct: float = Query(20, gt=0, le=80),
-                      target_pct: float = Query(30, gt=0, le=300)):
-    """Single-contract paper replay. Costs and slippage are explicitly excluded."""
+def contract_backtest(
+    trade_date: date = Query(...),
+    instrument_key: str = Query(..., min_length=1),
+    side: Literal["CE", "PE"] = Query(...),
+    lots: int = Query(2, ge=1, le=10),
+    stop_loss_pct: float = Query(20, gt=0, le=80),
+    first_target_points: float = Query(10, gt=0, le=500),
+    second_target_points: float = Query(20, gt=0, le=1000),
+    trail_step_points: float = Query(5, gt=0, le=500),
+    trail_after_second_target: bool = Query(True),
+):
     _require_option_index()
-    candles = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
-    if candles.empty: raise HTTPException(status_code=404, detail="No actual option candles for this contract/date.")
-    candles["close"] = pd.to_numeric(candles["close"], errors="coerce")
-    candles = candles.dropna(subset=["close"]).reset_index(drop=True)
-    if len(candles) < 25: return {"status": "INSUFFICIENT_DATA", "trades": [], "net_points": 0.0}
-    candles = add_option_indicators(candles)
-    valid = candles.dropna(subset=["ema_9", "rsi_option"])
-    entry_idx = next((idx for idx, row in valid.iterrows() if row.close > row.ema_9 and row.rsi_option >= 50), None)
-    if entry_idx is None: return {"status": "NO_TRADE", "trades": [], "net_points": 0.0, "reason": "No mechanical entry condition occurred."}
-    entry = float(candles.loc[entry_idx, "close"])
-    stop, target = entry * (1 - stop_loss_pct / 100), entry * (1 + target_pct / 100)
-    exit_idx, exit_price, reason = len(candles) - 1, float(candles.iloc[-1].close), "SESSION_END"
-    for idx in range(entry_idx + 1, len(candles)):
-        row = candles.iloc[idx]
-        if pd.notna(row.low) and float(row.low) <= stop:
-            exit_idx, exit_price, reason = idx, stop, "STOP_LOSS"
-            break
-        if pd.notna(row.high) and float(row.high) >= target:
-            exit_idx, exit_price, reason = idx, target, "TARGET"
-            break
-        if pd.notna(row.rsi_option) and row.rsi_option >= 65:
-            exit_idx, exit_price, reason = idx, float(row.close), "OPTION_RSI_EXIT_65"
-            break
-    points = exit_price - entry
-    return {"status": "COMPLETED", "trades": [{"side": side, "entry_time": str(candles.loc[entry_idx, "timestamp"]),
-        "entry_price": entry, "exit_time": str(candles.loc[exit_idx, "timestamp"]), "exit_price": round(exit_price, 4),
-        "exit_reason": reason, "pnl_points_per_unit": round(points, 4), "pnl_pct": round(points / entry * 100, 4)}],
-        "net_points": round(points, 4), "lot_size": None, "charges_included": False, "slippage_included": False,
-        "disclaimer": "Research replay only. Configure lot size, brokerage, statutory charges and realistic slippage before treating output as P&L."}
+    available = catalog.available_contracts(trade_date.isoformat(), side)
+    contract = next((item for item in available if item["instrument_key"] == instrument_key), None)
+    if contract is None:
+        raise HTTPException(status_code=404, detail="Selected contract has no actual candles for this date and option side.")
+    lot_size = contract.get("lot_size")
+    if not lot_size or int(lot_size) <= 0:
+        raise HTTPException(status_code=422, detail="Selected contract has no valid historical lot size in the manifest.")
+    spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
+    option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
+    if spot.empty or option.empty:
+        raise HTTPException(status_code=404, detail="Spot or option candles are unavailable for this selection.")
+    try:
+        scan = build_signal_frame(spot, option, side)
+        trade = simulate_trade(
+            scan, lots=lots, lot_size=int(lot_size), stop_loss_pct=stop_loss_pct,
+            first_target_points=first_target_points, second_target_points=second_target_points,
+            trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if trade is None:
+        return {
+            "status": "NO_TRADE",
+            "trade_date": trade_date.isoformat(),
+            "instrument_key": instrument_key,
+            "trading_symbol": contract["trading_symbol"],
+            "strike": contract["strike"],
+            "expiry": contract["expiry"],
+            "signal_bars": int(scan["buy_signal"].sum()) if not scan.empty else 0,
+            "reason": "No complete NIFTY/option entry confirmation, or no subsequent candle is available for a next-bar-open fill.",
+        }
+    trade.update({
+        "trade_date": trade_date.isoformat(),
+        "instrument_key": instrument_key,
+        "trading_symbol": contract["trading_symbol"],
+        "strike": contract["strike"],
+        "expiry": contract["expiry"],
+    })
+    return {"status": "COMPLETED", "trade": trade, "charges_included": False,
+            "slippage_included": False,
+            "disclaimer": "Research replay only. Configure slippage and charges in the date-range backtest. Historical performance is not predictive."}
 
 
 @app.get("/api/backtest/range")
