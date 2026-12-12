@@ -347,7 +347,7 @@ function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function waitForOptionIndex(){
  let state=await api('/api/index/status');
- if(state.state==='not_started')state=await api('/api/index/build',{method:'POST'});
+ if(state.state==='not_started'||state.state==='failed')state=await api('/api/index/build',{method:'POST'});
  const deadline=Date.now()+30*60*1000;
  while(Date.now()<deadline){
   if(state.ready||state.state==='ready'){
