@@ -191,15 +191,14 @@ def simulate_trade(
     charges_per_lot_round_trip: float = 0.0,
     breakeven_rsi: float = 50.0,
     exit_rsi: float = 60.0,
-    min_entry_premium: float = 0.0,
 ) -> dict | None:
     """RSI-only position replay: signal-candle-close entry, RSI-50 cost stop, RSI-60 exit."""
     if frame.empty or "buy_signal" not in frame or not frame["buy_signal"].any():
         return None
     if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
         raise ValueError("lots, lot_size and stop_loss_pct must be positive")
-    if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0 or min_entry_premium < 0:
-        raise ValueError("Slippage, charges and minimum premium cannot be negative")
+    if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0:
+        raise ValueError("Slippage and charges cannot be negative")
     if not 0 < breakeven_rsi < exit_rsi <= 100:
         raise ValueError("RSI levels must satisfy 0 < breakeven_rsi < exit_rsi <= 100")
 
@@ -210,7 +209,7 @@ def simulate_trade(
     entry_idx = signal_idx
     entry_row = frame.loc[entry_idx]
     entry = float(entry_row["option_close"]) + slippage_points_per_side
-    if not np.isfinite(entry) or entry <= 0 or entry < min_entry_premium:
+    if not np.isfinite(entry) or entry <= 0:
         return None
 
     stop = entry * (1.0 - stop_loss_pct / 100.0)
