@@ -119,3 +119,19 @@ def test_chain_snapshot_filters_exact_expiry_and_uses_asof_rows(tmp_path, monkey
     assert after_t2["summary"]["ce_total_oi"] == 1200
     assert after_t2["summary"]["ce_oi_change"] == 200
     assert after_t2["count"] == 2
+
+def test_chain_snapshot_returns_empty_when_selected_expiry_has_no_rows(tmp_path, monkeypatch):
+    d1 = "2026-05-04"
+    ts = d1 + "T09:15:00+05:30"
+    options = tmp_path / "options.csv"
+    manifest = tmp_path / "manifest.csv"
+    write_csv(options, [{"timestamp": ts, "instrument_key": "CE1", "open": 100, "high": 102,
+                         "low": 99, "close": 101, "volume": 100, "oi": 1000}])
+    write_csv(manifest, [{"instrument_key": "CE1", "trading_symbol": "CE1", "strike_price": 25000,
+                          "option_type": "CE", "expiry": "2026-05-28"}])
+    monkeypatch.setattr(config, "OPTIONS_FILE", options)
+    monkeypatch.setattr(config, "MANIFEST_FILE", manifest)
+    monkeypatch.setattr(config, "OPTIONS_PARQUET_DIR", tmp_path / "no-parquet")
+    result = DataCatalog().option_chain_snapshot(d1, ts, "2026-06-04")
+    assert result["count"] == 0
+    assert result["contracts"] == []
