@@ -44,6 +44,7 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     monkeypatch.setattr(config, "MANIFEST_FILE", manifest)
     monkeypatch.setattr(config, "DAILY_MAPPING_FILE", mapping)
     monkeypatch.setattr(config, "OPTIONS_PARQUET_DIR", tmp_path / "cache" / "options_parquet")
+    monkeypatch.setattr(config, "OPTIONS_INDEX_MANIFEST", config.OPTIONS_PARQUET_DIR / "_index_manifest.json")
     catalog = DataCatalog()
 
     ce_d1 = catalog.available_contracts(d1, "CE")
