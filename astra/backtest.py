@@ -506,7 +506,7 @@ def run_automatic_date_range_backtest(
     slippage_points_per_side: float = 0.0,
     charges_per_lot_round_trip: float = 0.0,
     max_rejection_samples: int = 500,
-) -> dict
+) -> dict:
     """Scan all mapped, actual-candle strikes and choose at most one eligible entry per day."""
     if start_date > end_date:
         raise ValueError("start_date must be on or before end_date")
