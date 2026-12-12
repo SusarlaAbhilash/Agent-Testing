@@ -170,11 +170,28 @@ function showError(message){
  $("errorBox").textContent=message||"";
  $("errorBox").className="status error";
 }
-async function api(url){
- const response=await fetch(url);
+async function api(url,options={}){
+ const response=await fetch(url,options);
  const body=await response.json();
  if(!response.ok)throw new Error(body.detail||body.error||("HTTP "+response.status));
  return body;
+}
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function waitForOptionIndex(){
+ let state=await api("/api/index/status");
+ if(state.state==="not_started")state=await api("/api/index/build",{method:"POST"});
+ const deadline=Date.now()+30*60*1000;
+ while(Date.now()<deadline){
+  if(state.ready||state.state==="ready"){
+   setStatus(state.message||"Historical option index is ready.","ok");
+   return state;
+  }
+  if(state.state==="failed")throw new Error((state.message||"Option index build failed.")+" "+(state.error||""));
+  setStatus((state.message||"Preparing historical option data…")+" "+Math.floor(state.elapsed_seconds||0)+"s");
+  await sleep(2000);
+  state=await api("/api/index/status");
+ }
+ throw new Error("Historical option index is still building after 30 minutes. Check .astra/logs and /api/index/status.");
 }
 function escapeHtml(value){
  return String(value===null||value===undefined?"—":value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
@@ -218,6 +235,7 @@ async function loadDates(){
   $("tradeDate").innerHTML=availableDates.map(d=>'<option value="'+escapeHtml(d)+'">'+escapeHtml(d)+'</option>').join("");
   $("tradeDate").value=availableDates[availableDates.length-1];
   $("datasetTag").textContent=availableDates.length+" dates · "+availableDates[0]+" → "+availableDates[availableDates.length-1];
+  await waitForOptionIndex();
   await loadPairs();
  }catch(error){setStatus(error.message,"error");showError(error.message);}
 }
