@@ -175,17 +175,22 @@ def _latest_checklist(frame: pd.DataFrame, side: str) -> list[dict]:
     if frame.empty:
         return []
     row = frame.iloc[-1]
+
+    def flag(name: str, default: bool = False) -> bool:
+        value = row.get(name, default)
+        return bool(value) if pd.notna(value) else default
+
     checks = [
-        ("NSE session", bool(row.get("session_ok", False)), "09:15–15:15"),
-        ("NIFTY 1m + completed 5m direction", bool(row.get("side_trend", False)), "EMA 5/20 and VWAP agree"),
-        ("Sideways filter", not bool(row.get("sideways", True)), "5m ADX ≥ 18 and EMA spread ≥ 0.025%"),
-        ("20-candle NIFTY breakout", bool(row.get("breakout_ok", False)), "Prior 20 completed one-minute candles"),
-        ("NIFTY RSI confirmation", bool(row.get("spot_rsi_ok", False)), "CE ≥55/52; PE ≤45/48 on 1m/5m"),
-        ("Option RSI 30 reclaim", bool(row.get("option_rsi_reclaim", False)), "Confirmed upward cross of 30"),
-        ("Option above EMA 9", bool(row.get("option_ema_ok", False)), "Option close > EMA 9"),
-        ("Minimum option premium", bool(row.get("premium_ok", False)), "Option close ≥ ₹130"),
-        ("Relative volume", bool(row.get("relative_volume_ok", False)), "Option volume ≥ 1.10 × 20-bar average"),
-        ("Paired opposite-side RSI", bool(row.get("opposite_data_ok", False)) and not bool(row.get("opposite_rsi_veto", False)), "Same strike/expiry data required; block at RSI ≥60"),
+        ("NSE session", flag("session_ok"), "09:15–15:15"),
+        ("NIFTY 1m + completed 5m direction", flag("side_trend"), "EMA 5/20 and VWAP agree"),
+        ("Sideways filter", not flag("sideways", True), "5m ADX ≥ 18 and EMA spread ≥ 0.025%"),
+        ("20-candle NIFTY breakout", flag("breakout_ok"), "Prior 20 completed one-minute candles"),
+        ("NIFTY RSI confirmation", flag("spot_rsi_ok"), "CE ≥55/52; PE ≤45/48 on 1m/5m"),
+        ("Option RSI 30 reclaim", flag("option_rsi_reclaim"), "Confirmed upward cross of 30"),
+        ("Option above EMA 9", flag("option_ema_ok"), "Option close > EMA 9"),
+        ("Minimum option premium", flag("premium_ok"), "Option close ≥ ₹130"),
+        ("Relative volume", flag("relative_volume_ok"), "Option volume ≥ 1.10 × 20-bar average"),
+        ("Paired opposite-side RSI", flag("opposite_data_ok") and not flag("opposite_rsi_veto"), "Same strike/expiry data required; block at RSI ≥60"),
     ]
     return [{"name": name, "passed": passed, "detail": detail} for name, passed, detail in checks]
 
