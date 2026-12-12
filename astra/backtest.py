@@ -5,7 +5,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from .indicators import add_option_indicators, add_spot_indicators, resample_spot_5m
+from .indicators import rsi
 
 
 def build_signal_frame(
@@ -14,51 +14,66 @@ def build_signal_frame(
     side: str,
     *,
     opposite_option: pd.DataFrame | None = None,
-    min_option_premium: float = 130.0,
+    min_option_premium: float = 0.0,
     opposite_rsi_block: float = 60.0,
 ) -> pd.DataFrame:
-    """Build no-lookahead entry candidates plus explicit rejection diagnostics."""
+    """Pure RSI-only option-buy signals. Spot candles are accepted for API compatibility only."""
     if side not in ("CE", "PE"):
         raise ValueError("side must be CE or PE")
-    if min_option_premium < 0 or opposite_rsi_block <= 0:
-        raise ValueError("Premium floor and opposing RSI threshold must be non-negative/positive")
-    if spot.empty or option.empty:
+    if min_option_premium < 0 or opposite_rsi_block < 0:
+        raise ValueError("Premium floor and opposite-side RSI threshold cannot be negative")
+    if option.empty:
         return pd.DataFrame()
-    if spot["timestamp"].duplicated().any() or option["timestamp"].duplicated().any():
-        raise ValueError("Duplicate timestamps found; audit source duplicates before backtesting.")
+    if option["timestamp"].duplicated().any():
+        raise ValueError("Duplicate option timestamps found; audit source duplicates before backtesting.")
 
-    s, o = add_spot_indicators(spot), add_option_indicators(option)
-    s["timestamp"] = pd.to_datetime(s["timestamp"], utc=True)
-    o["timestamp"] = pd.to_datetime(o["timestamp"], utc=True)
-    five = resample_spot_5m(spot)
-    five["timestamp"] = pd.to_datetime(five["timestamp"], utc=True)
-    five["bar_complete_at"] = five["timestamp"] + pd.Timedelta(minutes=5)
-    five = five.rename(columns={"close": "spot_5m_close", "ema_5": "ema_5_5m",
-                                "ema_20": "ema_20_5m", "vwap": "vwap_5m"})
-    s["bar_complete_at"] = s["timestamp"] + pd.Timedelta(minutes=1)
-    aligned = pd.merge_asof(
-        s.sort_values("bar_complete_at"),
-        five[["bar_complete_at", "spot_5m_close", "ema_5_5m", "ema_20_5m",
-              "rsi_5m", "vwap_5m", "adx_5m"]].sort_values("bar_complete_at"),
-        on="bar_complete_at", direction="backward",
+    frame = option.copy().sort_values("timestamp").reset_index(drop=True)
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
+    frame = frame.dropna(subset=["timestamp"]).reset_index(drop=True)
+    for name in ("open", "high", "low", "close", "volume", "oi"):
+        if name not in frame:
+            frame[name] = np.nan
+        frame[name] = pd.to_numeric(frame[name], errors="coerce")
+
+    # Prefer a precomputed, instrument-continuous RSI supplied by the historical
+    # index/backtest runner. Otherwise calculate Wilder RSI over the supplied history.
+    rsi_column = next((name for name in ("option_rsi", "rsi_option", "rsi") if name in frame), None)
+    if rsi_column is None:
+        frame["option_rsi"] = rsi(frame["close"], 14)
+    else:
+        frame["option_rsi"] = pd.to_numeric(frame[rsi_column], errors="coerce")
+
+    frame = frame.rename(columns={
+        "open": "option_open",
+        "high": "option_high",
+        "low": "option_low",
+        "close": "option_close",
+        "volume": "option_volume",
+        "oi": "option_oi",
+    })
+    frame["previous_option_rsi"] = frame["option_rsi"].shift(1)
+    frame["option_rsi_30_reclaim"] = (
+        (frame["previous_option_rsi"] <= 30.0) & (frame["option_rsi"] > 30.0)
     )
-    o = o.rename(columns={"open": "option_open", "high": "option_high", "low": "option_low",
-                          "close": "option_close", "volume": "option_volume", "oi": "option_oi",
-                          "ema_9": "option_ema_9", "rsi_option": "option_rsi"})
-    frame = aligned.merge(
-        o[["timestamp", "option_open", "option_high", "option_low", "option_close",
-           "option_volume", "option_oi", "option_ema_9", "option_rsi", "relative_volume", "oi_change", "premium_change"]],
-        on="timestamp", how="inner",
-    ).sort_values("timestamp").reset_index(drop=True)
+    frame["green_candle"] = frame["option_close"] > frame["option_open"]
+    frame["candidate_signal"] = (frame["option_rsi_30_reclaim"] & frame["green_candle"]).fillna(False)
 
     if opposite_option is not None and not opposite_option.empty:
-        opp = add_option_indicators(opposite_option)
-        opp["timestamp"] = pd.to_datetime(opp["timestamp"], utc=True, errors="coerce")
-        opp = opp.dropna(subset=["timestamp"]).sort_values("timestamp")
-        opp = opp[["timestamp", "rsi_option"]].rename(columns={"rsi_option": "opposite_option_rsi"})
+        opposite = opposite_option.copy().sort_values("timestamp")
+        if opposite["timestamp"].duplicated().any():
+            raise ValueError("Duplicate opposite-option timestamps found; audit source duplicates before backtesting.")
+        opposite["timestamp"] = pd.to_datetime(opposite["timestamp"], utc=True, errors="coerce")
+        opposite = opposite.dropna(subset=["timestamp"]).copy()
+        opposite_close = pd.to_numeric(opposite["close"], errors="coerce")
+        opposite_rsi_column = next((name for name in ("option_rsi", "rsi_option", "rsi") if name in opposite), None)
+        opposite["opposite_option_rsi"] = (
+            pd.to_numeric(opposite[opposite_rsi_column], errors="coerce")
+            if opposite_rsi_column else rsi(opposite_close, 14)
+        )
+        opposite = opposite[["timestamp", "opposite_option_rsi"]].sort_values("timestamp")
         frame = pd.merge_asof(
             frame.sort_values("timestamp"),
-            opp,
+            opposite,
             on="timestamp",
             direction="backward",
             tolerance=pd.Timedelta(seconds=60),
@@ -66,63 +81,33 @@ def build_signal_frame(
     else:
         frame["opposite_option_rsi"] = np.nan
 
-    if frame.empty:
-        return frame
-
-    adx5 = pd.to_numeric(frame["adx_5m"], errors="coerce").fillna(
-        pd.to_numeric(frame["adx_1m"], errors="coerce")).fillna(0)
-    spread = (frame["ema_5"] - frame["ema_20"]).abs() / frame["close"].abs().clip(lower=1) * 100
-    atr_base = pd.to_numeric(frame["atr_1m"], errors="coerce").rolling(30, min_periods=15).median().shift(1)
-    atr_ratio = pd.to_numeric(frame["atr_1m"], errors="coerce") / atr_base.replace(0, np.nan)
-    bull1 = (frame["ema_5"] > frame["ema_20"]) & (frame["close"] > frame["vwap"])
-    bear1 = (frame["ema_5"] < frame["ema_20"]) & (frame["close"] < frame["vwap"])
-    bull5 = (frame["ema_5_5m"] > frame["ema_20_5m"]) & (frame["spot_5m_close"] > frame["vwap_5m"])
-    bear5 = (frame["ema_5_5m"] < frame["ema_20_5m"]) & (frame["spot_5m_close"] < frame["vwap_5m"])
-    bullish, bearish = bull1 & bull5, bear1 & bear5
-    vol_expansion = atr_ratio >= 1.50
-    sideways = (adx5 < 18) | (spread < 0.025)
-    regime = np.select([vol_expansion, sideways, bullish, bearish],
-                       ["VOLATILITY_EXPANSION", "SIDEWAYS", "BULLISH", "BEARISH"], default="TRANSITION")
-    prior_high = pd.to_numeric(frame["high"], errors="coerce").rolling(20, min_periods=20).max().shift(1)
-    prior_low = pd.to_numeric(frame["low"], errors="coerce").rolling(20, min_periods=20).min().shift(1)
-    if side == "CE":
-        trend, breakout = bullish, frame["close"] > prior_high
-        rsi_ok = (frame["rsi_1m"] >= 55) & (frame["rsi_5m"] >= 52)
-        frame["breakout_level"] = prior_high
-    else:
-        trend, breakout = bearish, frame["close"] < prior_low
-        rsi_ok = (frame["rsi_1m"] <= 45) & (frame["rsi_5m"] <= 48)
-        frame["breakout_level"] = prior_low
-
-    # Entry uses a selected-option RSI reclaim above 30. RSI 50 and 60 are
-    # post-entry management levels, not entry confirmation thresholds.
-    selected_rsi = pd.to_numeric(frame["option_rsi"], errors="coerce")
-    frame["option_rsi_30_reclaim"] = (selected_rsi.shift(1) < 30) & (selected_rsi >= 30)
-    premium_momentum = (frame["option_close"] > frame["option_ema_9"]) & frame["option_rsi_30_reclaim"]
-    volume_ok = frame["relative_volume"] >= 1.10
-    oi_ok = (frame["oi_change"] > 0) & (frame["premium_change"] > 0) & (frame["option_oi"] > 0)
-    regime_ok = pd.Series(np.isin(regime, ["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"]), index=frame.index)
-    regime_ok &= trend
-    frame["regime"] = regime
-    frame["adx_5m_effective"] = adx5
-    frame["ema_spread_pct"] = spread
-    frame["atr_expansion_ratio"] = atr_ratio
-    frame["opposite_rsi_veto"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce") >= opposite_rsi_block
-    frame["opposite_rsi_available"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce").notna()
-    frame["option_rsi_30_touch"] = selected_rsi <= 30
-    frame["rsi_30_reclaim_blocked"] = (
-        (frame["option_rsi_30_reclaim"] | frame["option_rsi_30_touch"])
-        & frame["opposite_rsi_veto"]
+    frame["opposite_rsi_available"] = frame["opposite_option_rsi"].notna()
+    # Exactly 60 is allowed; only values strictly greater than 60 veto an entry.
+    frame["opposite_rsi_veto"] = frame["opposite_option_rsi"] > opposite_rsi_block
+    frame["opposite_rsi_missing_signal"] = (
+        frame["candidate_signal"] & ~frame["opposite_rsi_available"]
     )
-    frame["minimum_premium_ok"] = pd.to_numeric(frame["option_close"], errors="coerce") >= min_option_premium
-    frame["candidate_signal"] = (regime_ok & trend & breakout & rsi_ok & premium_momentum & volume_ok & oi_ok).fillna(False)
-    frame["opposite_rsi_missing_signal"] = frame["candidate_signal"] & ~frame["opposite_rsi_available"]
-    frame["premium_rejected_signal"] = frame["candidate_signal"] & ~frame["minimum_premium_ok"]
-    frame["opposite_rsi_rejected_signal"] = frame["candidate_signal"] & frame["opposite_rsi_veto"]
-    # Premium is finally checked against the next candle's entry OPEN in simulate_trade.
+    frame["rsi_30_reclaim_blocked"] = (
+        frame["candidate_signal"] & frame["opposite_rsi_veto"]
+    )
+    frame["opposite_rsi_rejected_signal"] = (
+        frame["candidate_signal"] & frame["opposite_rsi_veto"]
+    )
+    frame["premium_rejected_signal"] = pd.Series(False, index=frame.index, dtype=bool)
+    frame["minimum_premium_ok"] = True
     frame["buy_signal"] = (
-        frame["candidate_signal"] & frame["opposite_rsi_available"] & ~frame["opposite_rsi_veto"]
+        frame["candidate_signal"]
+        & frame["opposite_rsi_available"]
+        & (frame["opposite_option_rsi"] <= opposite_rsi_block)
     ).fillna(False)
+
+    # These are diagnostics for older reports; they are never strategy gates.
+    frame["regime"] = "RSI_ONLY"
+    frame["option_ema_9"] = np.nan
+    frame["relative_volume"] = np.nan
+    frame["oi_change"] = np.nan
+    frame["premium_change"] = np.nan
+    frame["breakout_level"] = np.nan
     frame["side"] = side
     return frame
 
@@ -222,67 +207,64 @@ def simulate_trade(
     exit_rsi: float = 60.0,
     min_entry_premium: float = 0.0,
 ) -> dict | None:
-    """One-position option-buy replay: initial stop, RSI-50 cost stop, RSI-60 exit."""
-    if frame.empty or not frame["buy_signal"].any():
+    """RSI-only position replay: signal-candle-close entry, RSI-50 cost stop, RSI-60 exit."""
+    if frame.empty or "buy_signal" not in frame or not frame["buy_signal"].any():
         return None
     if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
         raise ValueError("lots, lot_size and stop_loss_pct must be positive")
     if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0 or min_entry_premium < 0:
-        raise ValueError("Slippage, charges and premium floor cannot be negative")
+        raise ValueError("Slippage, charges and minimum premium cannot be negative")
     if not 0 < breakeven_rsi < exit_rsi <= 100:
         raise ValueError("RSI levels must satisfy 0 < breakeven_rsi < exit_rsi <= 100")
 
-    signal_idx = int(frame.index[frame["buy_signal"]][0])
-    entry_idx = signal_idx + 1
-    if entry_idx >= len(frame):
-        return None
+    frame = frame.reset_index(drop=True)
+    signal_idx = int(frame.index[frame["buy_signal"].fillna(False)][0])
+    entry_idx = signal_idx
     entry_row = frame.loc[entry_idx]
-    open_field = "option_open" if "option_open" in frame.columns else "option_close"
-    entry = float(entry_row[open_field]) + slippage_points_per_side
+    entry = float(entry_row["option_close"]) + slippage_points_per_side
     if not np.isfinite(entry) or entry <= 0 or entry < min_entry_premium:
         return None
 
-    stop = entry * (1 - stop_loss_pct / 100)
+    stop = entry * (1.0 - stop_loss_pct / 100.0)
     remaining = lots
     fills = []
-    breakeven_triggered = False
-    breakeven_time = None
+    entry_rsi = pd.to_numeric(pd.Series([entry_row.get("option_rsi")]), errors="coerce").iloc[0]
+    breakeven_triggered = pd.notna(entry_rsi) and float(entry_rsi) >= breakeven_rsi
+    breakeven_time = str(entry_row["timestamp"]) if breakeven_triggered else None
+    if breakeven_triggered:
+        stop = entry
+
     exit_idx = len(frame) - 1
     final_reason = "SESSION_END"
 
-    for idx in range(entry_idx, len(frame)):
+    # Entry is at the signal candle close, so protective stops and RSI exits
+    # start being evaluated from the following completed candle.
+    for idx in range(entry_idx + 1, len(frame)):
         row = frame.loc[idx]
         low = float(row["option_low"])
         close = float(row["option_close"])
+        current_rsi = pd.to_numeric(pd.Series([row.get("option_rsi")]), errors="coerce").iloc[0]
+        previous_rsi = pd.to_numeric(pd.Series([frame.loc[idx - 1].get("option_rsi")]), errors="coerce").iloc[0]
 
-        # A stop established before this candle is checked first. A stop moved
-        # to entry after an RSI-50 close is active from the following candle.
-        if remaining and low <= stop:
+        if remaining and np.isfinite(low) and low <= stop:
             fill = stop - slippage_points_per_side
-            reason = "BREAKEVEN_STOP" if breakeven_triggered and stop >= entry else "STOP_LOSS"
-            fills.append({
-                "timestamp": str(row["timestamp"]), "price": fill,
-                "lots": remaining, "reason": reason,
-            })
+            reason = "BREAKEVEN_STOP" if breakeven_triggered else "STOP_LOSS"
+            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": reason})
             remaining = 0
             exit_idx = idx
             final_reason = reason
             break
 
-        option_rsi = pd.to_numeric(pd.Series([row.get("option_rsi")]), errors="coerce").iloc[0]
-        if remaining and pd.notna(option_rsi) and float(option_rsi) >= exit_rsi:
+        if remaining and pd.notna(previous_rsi) and pd.notna(current_rsi) and previous_rsi < exit_rsi <= current_rsi:
             fill = close - slippage_points_per_side
-            fills.append({
-                "timestamp": str(row["timestamp"]), "price": fill,
-                "lots": remaining, "reason": f"RSI_{int(exit_rsi)}_EXIT",
-            })
+            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
+                          "reason": f"RSI_{int(exit_rsi)}_EXIT"})
             remaining = 0
             exit_idx = idx
             final_reason = f"RSI_{int(exit_rsi)}_EXIT"
             break
 
-        # Reaching/touching RSI 50 moves the stop for the full quantity to entry.
-        if remaining and not breakeven_triggered and pd.notna(option_rsi) and float(option_rsi) >= breakeven_rsi:
+        if remaining and not breakeven_triggered and pd.notna(current_rsi) and float(current_rsi) >= breakeven_rsi:
             stop = max(stop, entry)
             breakeven_triggered = True
             breakeven_time = str(row["timestamp"])
@@ -290,24 +272,27 @@ def simulate_trade(
     if remaining:
         row = frame.loc[exit_idx]
         fill = float(row["option_close"]) - slippage_points_per_side
-        fills.append({
-            "timestamp": str(row["timestamp"]), "price": fill,
-            "lots": remaining, "reason": "SESSION_END",
-        })
+        fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": "SESSION_END"})
 
-    held = frame.loc[entry_idx:exit_idx]
-    mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry)
-    mae = max(0.0, float(entry - pd.to_numeric(held["option_low"], errors="coerce").min()))
+    held = frame.loc[entry_idx + 1:exit_idx] if exit_idx > entry_idx else frame.iloc[0:0]
+    mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry) if not held.empty else 0.0
+    mae = max(0.0, float(entry - pd.to_numeric(held["option_low"], errors="coerce").min())) if not held.empty else 0.0
     points_lots = sum((float(fill["price"]) - entry) * int(fill["lots"]) for fill in fills)
     gross = points_lots * lot_size
     charges = lots * charges_per_lot_round_trip
+    opposite_rsi = pd.to_numeric(pd.Series([entry_row.get("opposite_option_rsi")]), errors="coerce").iloc[0]
+    signal_time = pd.to_datetime(entry_row["timestamp"], utc=True, errors="coerce")
+    signal_time = signal_time.isoformat() if pd.notna(signal_time) else str(entry_row["timestamp"])
     return {
         "side": str(entry_row.get("side", "UNKNOWN")),
-        "signal_bar_time": str(frame.loc[signal_idx, "timestamp"]),
-        "signal_time": (pd.to_datetime(frame.loc[signal_idx, "timestamp"], utc=True) + pd.Timedelta(minutes=1)).isoformat(),
+        "signal_bar_time": str(entry_row["timestamp"]),
+        "signal_time": signal_time,
         "entry_time": str(entry_row["timestamp"]),
         "entry_price": round(entry, 4),
+        "entry_option_rsi": round(float(entry_rsi), 4) if pd.notna(entry_rsi) else None,
+        "entry_opposite_rsi": round(float(opposite_rsi), 4) if pd.notna(opposite_rsi) else None,
         "exit_time": str(frame.loc[exit_idx, "timestamp"]),
+        "exit_price": round(sum(float(x["price"]) * int(x["lots"]) for x in fills) / max(1, sum(int(x["lots"]) for x in fills)), 4),
         "exit_reason": final_reason,
         "exit_fills": fills,
         "lots": lots,
@@ -316,17 +301,18 @@ def simulate_trade(
         "stop_loss_pct": stop_loss_pct,
         "breakeven_rsi": breakeven_rsi,
         "exit_rsi": exit_rsi,
-        "breakeven_triggered": breakeven_triggered,
+        "breakeven_triggered": bool(breakeven_triggered),
         "breakeven_time": breakeven_time,
         "mfe_points": round(mfe, 4),
         "mae_points": round(mae, 4),
-        "mfe_pct": round(mfe / entry * 100, 4),
-        "mae_pct": round(mae / entry * 100, 4),
+        "mfe_pct": round(mfe / entry * 100, 4) if entry else 0.0,
+        "mae_pct": round(mae / entry * 100, 4) if entry else 0.0,
         "gross_pnl": round(gross, 2),
         "charges": round(charges, 2),
         "net_pnl": round(gross - charges, 2),
         "closed_lots": lots,
     }
+
 
 def _iso_date(value) -> str | None:
     parsed = pd.to_datetime(value, errors="coerce")
