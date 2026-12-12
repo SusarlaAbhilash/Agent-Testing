@@ -34,6 +34,7 @@ class Signal:
     premium_change: float | None = None
     opposite_option_rsi: float | None = None
     option_rsi_30_reclaim: bool = False
+    option_rsi_30_touch: bool = False
     opposite_rsi_veto: bool = False
 
     def to_dict(self) -> dict:
@@ -140,6 +141,7 @@ def analyze_latest(
     # Buying either CE or PE requires the selected option premium itself to show strength.
     previous_option_rsi = float(o["rsi_option"].iloc[-2]) if len(o) >= 2 and _finite(o["rsi_option"].iloc[-2]) else np.nan
     option_rsi_30_reclaim = _finite(previous_option_rsi) and _finite(option_rsi) and previous_option_rsi < 30 <= option_rsi
+    option_rsi_30_touch = _finite(option_rsi) and option_rsi <= 30
     option_rsi_ok = option_rsi_30_reclaim
     opposite_rsi_veto = _finite(opposite_option_rsi) and opposite_option_rsi >= opposite_rsi_block
     volume_ok = _finite(relvol) and relvol >= 1.10
@@ -201,6 +203,7 @@ def analyze_latest(
         "premium_change": premium_change if _finite(premium_change) else None,
         "opposite_option_rsi": opposite_option_rsi if _finite(opposite_option_rsi) else None,
         "option_rsi_30_reclaim": bool(option_rsi_30_reclaim),
+        "option_rsi_30_touch": bool(option_rsi_30_touch),
         "opposite_rsi_veto": bool(opposite_rsi_veto),
     }
     if passed:
