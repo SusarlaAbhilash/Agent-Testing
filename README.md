@@ -1,6 +1,6 @@
 # ASTRA — NIFTY Options Intelligence
 
-ASTRA is a research and paper-backtesting workbench for **NIFTY option buying only**. The first foundation includes a date-aware historical data explorer, an actual-candle-backed contract selector, indicators, a conservative no-trade-first filter, and a single-contract paper replay. It does not place live orders.
+ASTRA is a research and paper-backtesting workbench for **NIFTY option buying only**. It includes a date-aware historical data explorer, an actual-candle-backed contract selector, technical/option indicators, a conservative no-trade-first filter, a daily ATM/expiry-aware date-range backtester, and an MFE/MAE trade journal. It does not place live orders.
 
 ## Historical data in this repository
 
@@ -30,7 +30,7 @@ Open `http://127.0.0.1:8000` in your browser.
 
 ### Build a local options index
 
-The options CSV is large. For faster repeated queries, run `python scripts/build_option_index.py` once. This converts the CSV to a compressed local Parquet file. The cache is ignored by Git and stays on your machine. Remove `data/cache/options_parquet` to rebuild. ASTRA can query the CSV directly when no Parquet cache exists. Set `ASTRA_DATA_DIR` when the historical CSV files are stored outside the repository.
+The options CSV is large. Run `python scripts/build_option_index.py` once after `git lfs pull`. This creates a date-partitioned, compressed Parquet cache under `data/cache/options_parquet`. The contract selector, option charts and backtest endpoints require this cache to avoid repeatedly scanning the 586 MB CSV. The cache is ignored by Git and stays on your machine. Remove `data/cache/options_parquet` to rebuild. Set `ASTRA_DATA_DIR` when the historical CSV files are stored outside the repository.
 
 ## Initial analysis filters
 
@@ -42,9 +42,9 @@ The supplied candle files do not contain historical bid/ask, IV or option Greeks
 
 ## Backtest scope and limitations
 
-The single-contract endpoint is a one-day smoke test. The date-range engine resolves the daily ATM-relative strike and mapped expiry for each session, confirms actual option candles, scans one-minute entries using completed five-minute context, and produces a trade journal with two-lot scale-out, stop/target/trailing logic, configurable slippage/charges and MFE/MAE. It permits at most one trade per day and uses the first complete signal.
+The single-contract endpoint is a one-day smoke test. The date-range engine resolves the daily ATM-relative strike and mapped expiry for each session, confirms actual option candles, scans one-minute entries using completed five-minute context, and produces a trade journal with two-lot scale-out (one lot at +10 option points), a runner target (+20 points), five-point trailing ratchets, configurable stop loss, slippage/charges and MFE/MAE. It permits at most one trade per day and uses the first complete signal. If trailing is enabled, the second lot remains open after +20 points and the stop ratchets in five-point increments.
 
-NIFTY futures, stock options and equity instruments are not tradable through this first release. Live order routing is hard-disabled. Research/paper mode only.
+Minute OHLC cannot reveal intrabar event ordering; if a stop and target are both touched in the same one-minute candle, the backtester assumes the stop occurs first. Slippage and charges default to zero and must be configured; statutory charges are not automatically calculated. NIFTY futures, stock options and equity instruments are not tradable. Live order routing is hard-disabled. Research/paper mode only.
 
 ## API
 
