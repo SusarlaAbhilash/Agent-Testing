@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASTRA · NIFTY Options Intelligence</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--line:#283550;--text:#ecf2ff;--muted:#9aa9c3;--accent:#83b6ff;--green:#55d6a2;--amber:#ffc56b;--red:#ff7b86}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 20% -10%,#1a2b4d 0%,transparent 60%),var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,Segoe UI,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:20px 28px;border-bottom:1px solid var(--line);background:#0d1425dd;position:sticky;top:0;z-index:2}
+.brand{font-size:20px;font-weight:800;letter-spacing:.14em}.brand span{color:var(--accent)}.sub{color:var(--muted);font-size:12px}.pill{border:1px solid var(--line);border-radius:20px;padding:6px 11px;color:var(--green);font-size:12px}
+main{max-width:1380px;margin:auto;padding:24px}.grid{display:grid;grid-template-columns:320px 1fr;gap:18px}.panel{background:linear-gradient(150deg,#141e34,#10182a);border:1px solid var(--line);border-radius:14px;padding:18px}
+.panel h2{font-size:14px;margin:0 0 14px;letter-spacing:.05em}.field{margin-bottom:14px}.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
+select,button{font:inherit;color:var(--text);background:#0d1628;border:1px solid #34445f;border-radius:8px;padding:10px;width:100%}button{background:#24456f;border-color:#3a6ba3;cursor:pointer;font-weight:700}button:disabled{opacity:.5}
+.muted{color:var(--muted)}.statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.stat{background:#0d1628;border:1px solid var(--line);border-radius:10px;padding:13px}.stat small{color:var(--muted);display:block}.stat strong{font-size:18px;display:block;margin-top:4px}
+.content{display:grid;gap:16px}.chartbox{height:300px;background:#0c1425;border:1px solid var(--line);border-radius:10px;padding:10px}.chartbox svg{width:100%;height:100%}.twocol{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.signal{border:1px solid var(--line);background:#0d1628;border-radius:12px;padding:16px}.signal .state{font-size:23px;font-weight:800;margin:6px 0}.signal.no .state{color:var(--amber)}.signal.yes .state{color:var(--green)}
+.reason{padding:5px 0;border-bottom:1px solid #26344b;color:#c4d0e5}.warning{color:var(--amber);font-size:12px;padding-top:7px}.error{color:var(--red);font-size:12px;white-space:pre-wrap}.footer{color:var(--muted);font-size:11px;text-align:center;padding:24px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.statgrid{grid-template-columns:repeat(2,1fr)}.twocol{grid-template-columns:1fr}header{padding:16px}main{padding:14px}}
+</style></head><body>
+<header><div><div class="brand">ASTRA<span> / NIFTY</span></div><div class="sub">Options intelligence · Historical research terminal</div></div><div class="pill">PAPER / RESEARCH ONLY · LIVE ORDERS DISABLED</div></header>
+<main><div class="grid"><aside class="panel"><h2>BACKTEST & MARKET SELECTION</h2>
+<div class="field"><label for="date">Trading date</label><select id="date"><option>Loading dates…</option></select></div>
+<div class="field"><label for="side">Option side</label><select id="side"><option value="CE">CALL (CE)</option><option value="PE">PUT (PE)</option></select></div>
+<div class="field"><label for="contract">Available strike / expiry</label><select id="contract" disabled><option>Select a date first</option></select></div>
+<div class="field"><button id="analyze">ANALYZE SELECTED CONTRACT</button></div><div class="field"><button id="backtest">RUN SINGLE-CONTRACT PAPER REPLAY</button></div>
+<div id="health" class="muted">Checking dataset…</div><div id="message" class="error"></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div class="muted">Contracts appear only when actual option candles exist on the selected date and match the contract manifest.</div></aside>
+<section class="content"><div class="statgrid"><div class="stat"><small>NIFTY SPOT</small><strong id="spotPrice">—</strong></div><div class="stat"><small>OPTION LTP</small><strong id="optionPrice">—</strong></div><div class="stat"><small>RSI CONTEXT</small><strong id="rsi">1m + completed 5m</strong></div><div class="stat"><small>MARKET REGIME</small><strong id="regime">—</strong></div></div>
+<div class="panel"><h2>NIFTY 1-MINUTE PRICE</h2><div class="chartbox"><svg id="spotChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
+<div class="panel"><h2>SELECTED OPTION · 1-MINUTE PRICE</h2><div class="chartbox"><svg id="optionChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
+<div class="twocol"><div class="signal no" id="signal"><div class="muted">ASTRA FILTER RESULT</div><div class="state">NO TRADE</div><div id="reasons" class="muted">Choose a date and actual contract, then analyze.</div></div>
+<div class="panel"><h2>DATA COVERAGE</h2><div id="capabilities" class="muted">Loading capabilities…</div><div class="warning">Historical bid/ask, IV and Greeks are absent from provided candles. ASTRA marks them unavailable rather than fabricating them.</div></div></div>
+<div class="panel"><h2>PAPER REPLAY RESULT</h2><pre id="backtestResult" class="muted">No replay has been run.</pre></div></section></div>
+<div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
+<script>
+const el=id=>document.getElementById(id);let contracts=[];
+async function api(url){const r=await fetch(url),d=await r.json();if(!r.ok)throw new Error(d.detail||d.error||("HTTP "+r.status));return d}
+function draw(id,rows,color){const svg=el(id);if(!rows||!rows.length){svg.innerHTML='<text x="450" y="140" text-anchor="middle" fill="#9aa9c3">No candles available</text>';return}
+const vals=rows.map(x=>Number(x.close)).filter(Number.isFinite);if(!vals.length)return;const min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;
+const pts=vals.map((v,i)=>(30+i*840/Math.max(1,vals.length-1))+','+(255-(v-min)/range*220)).join(' ');
+svg.innerHTML='<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="2.1" vector-effect="non-scaling-stroke"/><text x="32" y="16" fill="#9aa9c3" font-size="12">'+max.toFixed(2)+'</text><text x="32" y="275" fill="#9aa9c3" font-size="12">'+min.toFixed(2)+'</text>'}
+function selected(){return contracts.find(x=>x.instrument_key===el('contract').value)}
+function error(e){el('message').textContent=e.message||String(e)}
+function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
+async function loadDates(){try{const results=await Promise.all([api('/api/dates'),api('/api/health'),api('/api/capabilities')]),d=results[0],h=results[1],c=results[2];
+el('date').innerHTML=d.dates.map(x=>'<option value="'+x+'">'+x+'</option>').join('');
+el('health').textContent='Dataset: '+h.status+' · '+h.spot_dates+' spot dates · '+h.dataset_first_date+' → '+h.dataset_last_date+(h.options_parquet_indexed?' · Parquet indexed':' · source CSV mode');
+el('capabilities').innerHTML='<b>Implemented</b><br>'+c.implemented.join('<br>')+'<br><br><b>Not available in source</b><br>'+c.not_available_in_source_data.join('<br>');await loadContracts()}catch(e){error(e);el('health').textContent='Dataset not ready'}}
+async function loadContracts(){try{el('message').textContent='';const d=await api('/api/strikes?trade_date='+el('date').value+'&option_type='+el('side').value);contracts=d.contracts;el('contract').disabled=!contracts.length;
+el('contract').innerHTML=contracts.length?contracts.map(c=>'<option value="'+c.instrument_key+'">'+c.strike+' '+c.option_type+' · '+c.expiry+' · '+c.candle_count+' candles</option>').join(''):'<option>No actual contracts for this date/side</option>';if(contracts.length)await loadCharts();else clearCharts()}catch(e){error(e)}}
+async function loadCharts(){try{const c=selected();if(!c)return;const d=el('date').value,results=await Promise.all([api('/api/candles/spot?trade_date='+d),api('/api/candles/option?trade_date='+d+'&instrument_key='+encodeURIComponent(c.instrument_key))]);
+draw('spotChart',results[0].candles,'#83b6ff');draw('optionChart',results[1].candles,'#55d6a2');
+el('spotPrice').textContent=results[0].candles.length?Number(results[0].candles[results[0].candles.length-1].close).toFixed(2):'—';
+el('optionPrice').textContent=results[1].candles.length?Number(results[1].candles[results[1].candles.length-1].close).toFixed(2):'—'}catch(e){error(e)}}
+async function analyze(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/analyze?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value),s=d.signal;
+el('regime').textContent=s.regime;el('spotPrice').textContent=s.spot_price==null?'—':s.spot_price.toFixed(2);el('optionPrice').textContent=s.option_price==null?'—':s.option_price.toFixed(2);
+el('signal').className='signal '+(s.action==='NO_TRADE'?'no':'yes');el('signal').querySelector('.state').textContent=s.action.replace('_',' ');
+el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'All filters passed.'}catch(e){error(e)}}
+async function backtest(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/backtest/contract?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value);el('backtestResult').textContent=JSON.stringify(d,null,2)}catch(e){error(e)}}
+el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);loadDates();
+</script></body></html>

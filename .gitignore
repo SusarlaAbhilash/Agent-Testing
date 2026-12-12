@@ -1,0 +1,13 @@
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+.env
+*.py[cod]
+*.log
+.astra/
+data/cache/
+*.duckdb
+*.parquet
+.DS_Store
+Thumbs.db

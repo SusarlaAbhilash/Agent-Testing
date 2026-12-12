@@ -1,0 +1,27 @@
+import pandas as pd
+from astra.strategy import analyze_latest
+
+def candles(rows=80):
+    ts = pd.date_range("2026-05-04 09:15", periods=rows, freq="min", tz="Asia/Kolkata")
+    close = [25000 + i * 2 for i in range(rows)]
+    return pd.DataFrame({"timestamp":ts.astype(str), "open":close, "high":[x+2 for x in close],
+                         "low":[x-2 for x in close], "close":close, "volume":[1000]*rows,
+                         "oi":[10000+i*10 for i in range(rows)]})
+
+def test_insufficient_data_is_no_trade():
+    result = analyze_latest(candles(10), candles(10), "CE")
+    assert result.action == "NO_TRADE"
+    assert result.regime == "INSUFFICIENT_DATA"
+
+def test_output_does_not_fabricate_missing_microstructure():
+    result = analyze_latest(candles(100), candles(100), "CE")
+    assert result.action in {"NO_TRADE", "BUY_CE"}
+    assert any("bid/ask" in warning.lower() for warning in result.warnings)
+
+def test_invalid_side_is_rejected():
+    try:
+        analyze_latest(candles(), candles(), "FUT")
+    except ValueError as exc:
+        assert "CE or PE" in str(exc)
+    else:
+        raise AssertionError("Invalid side should fail")
