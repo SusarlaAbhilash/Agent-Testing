@@ -16,6 +16,11 @@ app = FastAPI(title="ASTRA NIFTY Options Research", version="0.1.0",
 app.mount("/static", StaticFiles(directory=str(config.REPOSITORY_ROOT / "astra" / "static")), name="static")
 catalog = DataCatalog()
 
+
+def _require_option_index():
+    if not catalog.health()["options_parquet_indexed"]:
+        raise HTTPException(status_code=409, detail="Build the date-partitioned option index first: python scripts/build_option_index.py")
+
 @app.exception_handler(DataUnavailable)
 async def data_unavailable_handler(_, exc: DataUnavailable):
     return JSONResponse(status_code=503, content={"error": str(exc), "code": "DATA_UNAVAILABLE"})
@@ -41,6 +46,7 @@ def dates():
 
 @app.get("/api/strikes")
 def strikes(trade_date: date = Query(...), option_type: Literal["CE", "PE"] | None = None):
+    _require_option_index()
     contracts = catalog.available_contracts(trade_date.isoformat(), option_type)
     return {"trade_date": trade_date.isoformat(), "contracts": contracts, "count": len(contracts),
             "source": "actual_option_candles_joined_to_contract_manifest"}
@@ -52,6 +58,7 @@ def spot_candles(trade_date: date = Query(...)):
 
 @app.get("/api/candles/option")
 def option_candles(trade_date: date = Query(...), instrument_key: str = Query(..., min_length=1)):
+    _require_option_index()
     candles = catalog.option_candles(trade_date.isoformat(), instrument_key)
     if not candles: raise HTTPException(status_code=404, detail="No actual option candles for this contract/date.")
     return {"trade_date": trade_date.isoformat(), "instrument_key": instrument_key, "candles": candles, "count": len(candles)}
@@ -59,6 +66,7 @@ def option_candles(trade_date: date = Query(...), instrument_key: str = Query(..
 @app.get("/api/analyze")
 def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_length=1),
             side: Literal["CE", "PE"] = Query(...)):
+    _require_option_index()
     spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
     option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
     if spot.empty or option.empty: raise HTTPException(status_code=404, detail="Spot or option candles are unavailable for this selection.")
@@ -71,6 +79,7 @@ def contract_backtest(trade_date: date = Query(...), instrument_key: str = Query
                       side: Literal["CE", "PE"] = Query(...), stop_loss_pct: float = Query(20, gt=0, le=80),
                       target_pct: float = Query(30, gt=0, le=300)):
     """Single-contract paper replay. Costs and slippage are explicitly excluded."""
+    _require_option_index()
     candles = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
     if candles.empty: raise HTTPException(status_code=404, detail="No actual option candles for this contract/date.")
     candles["close"] = pd.to_numeric(candles["close"], errors="coerce")
@@ -115,8 +124,7 @@ def range_backtest(
     slippage_points_per_side: float = Query(0, ge=0, le=100),
     charges_per_lot_round_trip: float = Query(0, ge=0, le=100000),
 ):
-    if not catalog.health()["options_parquet_indexed"]:
-        raise HTTPException(status_code=409, detail="Build the date-partitioned option index first: python scripts/build_option_index.py")
+    _require_option_index()
     try:
         return run_date_range_backtest(
             catalog, start_date=start_date, end_date=end_date, option_type=option_type,
@@ -133,6 +141,6 @@ def range_backtest(
 def capabilities():
     return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
         "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract paper replay"],
+        "single-contract paper replay", "date-range ATM/expiry-aware paper backtest", "MFE/MAE and trade journal output", "dataset integrity audit"],
         "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
         "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}
