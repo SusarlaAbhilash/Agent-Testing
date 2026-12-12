@@ -240,3 +240,18 @@ def test_automatic_scan_logs_pe_rsi_30_reclaim_blocked_by_ce_rsi_above_60():
     assert trap["side"] == "PE"
     assert trap["opposite_side"] == "CE"
     assert trap["opposite_option_rsi"] >= 60
+
+
+def test_rsi_50_cross_on_first_held_candle_moves_stop_to_cost():
+    data = frame([
+        {"buy_signal": False, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 25},
+        {"buy_signal": True, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 30},
+        {"buy_signal": False, "option_open": 100, "option_close": 101, "option_high": 102, "option_low": 99, "option_rsi": 52},
+        {"buy_signal": False, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 48},
+    ])
+    trade = simulate_trade(data, lots=1, lot_size=65, first_target_points=100, second_target_points=200)
+    assert trade is not None
+    assert trade["breakeven_triggered"] is True
+    assert trade["breakeven_time"] == data.loc[2, "timestamp"]
+    assert trade["exit_reason"] == "BREAKEVEN_STOP"
+    assert trade["exit_fills"][-1]["price"] == 100
