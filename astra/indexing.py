@@ -129,7 +129,7 @@ def start_index_build() -> dict[str, Any]:
         return get_index_status()
 
     with _LOCK:
-        if _STATUS["state"] == "building" and _THREAD is not None and _THREAD.is_alive():
+        if _STATUS["state"] in {"queued", "building"} and _THREAD is not None and _THREAD.is_alive():
             return _status_snapshot()
         _STATUS.update({
             "state": "queued",
