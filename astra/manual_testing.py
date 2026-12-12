@@ -126,15 +126,18 @@ def _spot_context(spot: pd.DataFrame) -> tuple[pd.DataFrame, str]:
     five_source = frame.copy()
     five_source["local_timestamp"] = five_source["timestamp"].dt.tz_convert("Asia/Kolkata")
     indexed = five_source.set_index("local_timestamp")
+    five_aggregation = {
+        "open": ("open", "first"),
+        "high": ("high", "max"),
+        "low": ("low", "min"),
+        "close": ("close", "last"),
+        "volume": ("volume", "sum"),
+    }
+    if "vwap_proxy" in indexed.columns:
+        five_aggregation["vwap_proxy"] = ("vwap_proxy", "last")
     five = indexed.resample(
         "5min", origin="start_day", offset="15min", label="left", closed="left"
-    ).agg(
-        open=("open", "first"),
-        high=("high", "max"),
-        low=("low", "min"),
-        close=("close", "last"),
-        volume=("volume", "sum"),
-    ).dropna(subset=["close"]).reset_index()
+    ).agg(**five_aggregation).dropna(subset=["close"]).reset_index()
     five["ema5"] = ema(five["close"], 5)
     five["ema20"] = ema(five["close"], 20)
     five["rsi5m"] = _tv_rsi(five["close"], 14)
