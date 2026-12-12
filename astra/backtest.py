@@ -14,14 +14,13 @@ def build_signal_frame(
     side: str,
     *,
     opposite_option: pd.DataFrame | None = None,
-    min_option_premium: float = 0.0,
     opposite_rsi_block: float = 60.0,
 ) -> pd.DataFrame:
     """Pure RSI-only option-buy signals. Spot candles are accepted for API compatibility only."""
     if side not in ("CE", "PE"):
         raise ValueError("side must be CE or PE")
-    if min_option_premium < 0 or opposite_rsi_block < 0:
-        raise ValueError("Premium floor and opposite-side RSI threshold cannot be negative")
+    if opposite_rsi_block < 0:
+        raise ValueError("Opposite-side RSI threshold cannot be negative")
     if option.empty:
         return pd.DataFrame()
     if option["timestamp"].duplicated().any():
@@ -93,8 +92,6 @@ def build_signal_frame(
     frame["opposite_rsi_rejected_signal"] = (
         frame["candidate_signal"] & frame["opposite_rsi_veto"]
     )
-    frame["premium_rejected_signal"] = pd.Series(False, index=frame.index, dtype=bool)
-    frame["minimum_premium_ok"] = True
     frame["buy_signal"] = (
         frame["candidate_signal"]
         & frame["opposite_rsi_available"]
@@ -119,7 +116,6 @@ def collect_rejected_scenarios(
     side: str,
     strike: float,
     expiry: str,
-    min_option_premium: float = 0.0,
     opposite_rsi_block: float = 60.0,
     max_samples: int = 50,
 ) -> list[dict]:
@@ -310,7 +306,6 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                             strike_offset: int = 0, lots: int = 2, stop_loss_pct: float = 20.0,
                             slippage_points_per_side: float = 0.0,
                             charges_per_lot_round_trip: float = 0.0,
-                            min_option_premium: float = 130.0,
                             opposite_rsi_block: float = 60.0,
                             breakeven_rsi: float = 50.0,
                             exit_rsi: float = 60.0) -> dict:
@@ -365,7 +360,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         try:
             scan = build_signal_frame(
                 spot, option, option_type, opposite_option=opposite_option,
-                min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+                opposite_rsi_block=opposite_rsi_block,
             )
         except ValueError as exc:
             skipped.append({"trade_date": day, "reason": str(exc), "instrument_key": contract["instrument_key"]})
@@ -445,7 +440,6 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "parameters": {"lots": lots, "stop_loss_pct": stop_loss_pct,
                        "slippage_points_per_side": slippage_points_per_side,
                        "charges_per_lot_round_trip": charges_per_lot_round_trip,
-                       "min_option_premium": min_option_premium,
                        "opposite_rsi_block": opposite_rsi_block,
                        "breakeven_rsi": breakeven_rsi, "exit_rsi": exit_rsi},
         "trades": trades, "skipped": skipped,
@@ -468,7 +462,6 @@ def run_automatic_date_range_backtest(
     option_type: str = "BOTH",
     lots: int = 2,
     stop_loss_pct: float = 20.0,
-    min_option_premium: float = 130.0,
     opposite_rsi_block: float = 60.0,
     breakeven_rsi: float = 50.0,
     exit_rsi: float = 60.0,
@@ -592,7 +585,6 @@ def run_automatic_date_range_backtest(
                 scan = build_signal_frame(
                     spot, option, side,
                     opposite_option=opposite_option,
-                    min_option_premium=min_option_premium,
                     opposite_rsi_block=opposite_rsi_block,
                 )
             except ValueError as exc:
@@ -706,8 +698,7 @@ def run_automatic_date_range_backtest(
     return {
         "status": "COMPLETED", "mode": "AUTOMATIC_MAPPED_STRIKE_SCAN",
         "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
-        "option_type": option_type, "min_option_premium": min_option_premium,
-        "opposite_rsi_block": opposite_rsi_block,
+        "option_type": option_type, "opposite_rsi_block": opposite_rsi_block,
         "breakeven_rsi": breakeven_rsi, "exit_rsi": exit_rsi,
         "mapping_days": int(len(mapping)), "scanned_contracts": scanned_contracts,
         "eligible_contracts": eligible_contracts, "trades_count": len(trades),
