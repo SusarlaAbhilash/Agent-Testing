@@ -1,0 +1,83 @@
+name: ASTRA One-Year Exhaustive NIFTY Backtest
+
+on:
+  push:
+    branches:
+      - "backtest/2026-12-12-one-year"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository and download Git LFS history
+        uses: actions/checkout@v4
+        with:
+          ref: backtest/2026-12-12-one-year
+          lfs: true
+          fetch-depth: 1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Verify full historical options file
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from astra import config
+
+          path = config.OPTIONS_FILE
+          if not path.exists() or config.is_git_lfs_pointer(path):
+              raise SystemExit("Git LFS did not materialize the historical option CSV.")
+          print(f"Historical option CSV: {path.stat().st_size:,} bytes")
+          if path.stat().st_size < 500_000_000:
+              raise SystemExit("Historical option CSV is smaller than expected; refusing partial-data backtest.")
+          PY
+
+      - name: Run exhaustive one-minute backtest
+        run: |
+          python scripts/run_one_year_backtest.py \
+            --lots 2 \
+            --stop-loss-pct 20 \
+            --min-premium 130 \
+            --opposite-rsi-block 60 \
+            --breakeven-rsi 50 \
+            --exit-rsi 60 \
+            --slippage-points 0 \
+            --charges-per-lot 0 \
+            --output-dir reports/one_year
+
+      - name: Publish headline results in workflow summary
+        run: cat reports/one_year/strategy_summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload full trade journals and breakdowns
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASTRA-NIFTY-One-Year-Backtest
+          path: reports/one_year/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 6
+
+      - name: Commit result files to the backtest branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/one_year
+          if git diff --cached --quiet; then
+            echo "No new report changes to commit."
+          else
+            git commit -m "Add one-year NIFTY options backtest results"
+            git push origin HEAD:backtest/2026-12-12-one-year
+          fi
