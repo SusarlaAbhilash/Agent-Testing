@@ -285,7 +285,11 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                             first_target_points: float = 10.0, second_target_points: float = 20.0,
                             trail_step_points: float = 5.0, trail_after_second_target: bool = True,
                             slippage_points_per_side: float = 0.0,
-                            charges_per_lot_round_trip: float = 0.0) -> dict:
+                            charges_per_lot_round_trip: float = 0.0,
+                            min_option_premium: float = 130.0,
+                            opposite_rsi_block: float = 60.0,
+                            breakeven_rsi: float = 50.0,
+                            exit_rsi: float = 60.0) -> dict:
     if start_date > end_date:
         raise ValueError("start_date must be on or before end_date")
     mapping = catalog.mapping.copy()
@@ -315,8 +319,23 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         contract = matches[0]
         spot = pd.DataFrame(catalog.spot_candles(day))
         option = pd.DataFrame(catalog.option_candles(day, contract["instrument_key"]))
+        opposite_type = "PE" if option_type == "CE" else "CE"
+        opposite_contracts = catalog.available_contracts(day, opposite_type)
+        opposite_contract = next((
+            item for item in opposite_contracts
+            if abs(float(item["strike"]) - strike) < 0.01
+            and _iso_date(item["expiry"]) == expiry
+            and str(item.get("option_type", opposite_type)).upper() == opposite_type
+        ), None)
+        opposite_option = (
+            pd.DataFrame(catalog.option_candles(day, opposite_contract["instrument_key"]))
+            if opposite_contract is not None else None
+        )
         try:
-            scan = build_signal_frame(spot, option, option_type)
+            scan = build_signal_frame(
+                spot, option, option_type, opposite_option=opposite_option,
+                min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            )
         except ValueError as exc:
             skipped.append({"trade_date": day, "reason": str(exc), "instrument_key": contract["instrument_key"]})
             continue
@@ -328,7 +347,8 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                                first_target_points=first_target_points, second_target_points=second_target_points,
                                trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
                                slippage_points_per_side=slippage_points_per_side,
-                               charges_per_lot_round_trip=charges_per_lot_round_trip)
+                               charges_per_lot_round_trip=charges_per_lot_round_trip,
+                               breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi)
         if trade is None:
             skipped.append({"trade_date": day, "reason": "No complete ASTRA entry signal in selected contract session.",
                             "strike": strike, "expiry": expiry})
@@ -359,7 +379,10 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                        "second_target_points": second_target_points, "trail_step_points": trail_step_points,
                        "trail_after_second_target": trail_after_second_target,
                        "slippage_points_per_side": slippage_points_per_side,
-                       "charges_per_lot_round_trip": charges_per_lot_round_trip},
+                       "charges_per_lot_round_trip": charges_per_lot_round_trip,
+                       "min_option_premium": min_option_premium,
+                       "opposite_rsi_block": opposite_rsi_block,
+                       "breakeven_rsi": breakeven_rsi, "exit_rsi": exit_rsi},
         "trades": trades, "skipped": skipped,
         "limitations": [
             "One trade maximum per trading day; the first complete signal is taken.",
