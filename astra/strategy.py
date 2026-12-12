@@ -49,6 +49,20 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
         return Signal("NO_TRADE", side, "INSUFFICIENT_DATA", 0, None, None, None,
                       ("At least 60 spot and 25 option candles are required.",), ())
 
+    # Never combine a current spot signal with a stale or future-dated option premium.
+    spot_last_time = pd.to_datetime(spot["timestamp"].iloc[-1], utc=True, errors="coerce")
+    option_last_time = pd.to_datetime(option["timestamp"].iloc[-1], utc=True, errors="coerce")
+    if pd.isna(spot_last_time) or pd.isna(option_last_time):
+        return Signal("NO_TRADE", side, "INVALID_TIMESTAMPS", 0, None, None, None,
+                      ("Spot or option timestamp is invalid; signal generation is blocked.",), ())
+    option_age_seconds = (spot_last_time - option_last_time).total_seconds()
+    if option_age_seconds < 0 or option_age_seconds > 60:
+        return Signal("NO_TRADE", side, "STALE_OPTION_DATA", 0, spot_last_time.isoformat(),
+                      float(pd.to_numeric(spot["close"], errors="coerce").iloc[-1]),
+                      float(pd.to_numeric(option["close"], errors="coerce").iloc[-1]),
+                      (f"Latest option candle is {option_age_seconds:.0f} seconds away from the latest NIFTY candle; max allowed age is 60 seconds.",),
+                      ("No CE/PE decision is made from stale or future-dated option data.",))
+
     s = add_spot_indicators(spot)
     o = add_option_indicators(option)
     s5 = resample_spot_5m(spot)
