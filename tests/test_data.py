@@ -56,10 +56,10 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     assert all(c["strike"] != 25100 for c in ce_d1 + ce_d2)
     # Manifest timestamps span the full download period; selector timestamps
     # must come from actual option candles for the selected trading date.
-    assert ce_d1[0]["first_timestamp"] == ts1
-    assert ce_d1[0]["last_timestamp"] == ts1
-    assert ce_d2[0]["first_timestamp"] == ts2
-    assert ce_d2[0]["last_timestamp"] == ts2
+    assert pd.Timestamp(ce_d1[0]["first_timestamp"]) == pd.Timestamp(ts1)
+    assert pd.Timestamp(ce_d1[0]["last_timestamp"]) == pd.Timestamp(ts1)
+    assert pd.Timestamp(ce_d2[0]["first_timestamp"]) == pd.Timestamp(ts2)
+    assert pd.Timestamp(ce_d2[0]["last_timestamp"]) == pd.Timestamp(ts2)
     assert ce_d1[0]["candle_count"] == 1
     option_rows = catalog.option_candles(d1, "NSE_FO|111|28-05-2026")
     assert len(option_rows) == 1
