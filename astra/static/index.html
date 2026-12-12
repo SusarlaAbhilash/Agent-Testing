@@ -8,7 +8,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:20p
 .brand{font-size:20px;font-weight:800;letter-spacing:.14em}.brand span{color:var(--accent)}.sub{color:var(--muted);font-size:12px}.pill{border:1px solid var(--line);border-radius:20px;padding:6px 11px;color:var(--green);font-size:12px}
 main{max-width:1380px;margin:auto;padding:24px}.grid{display:grid;grid-template-columns:320px 1fr;gap:18px}.panel{background:linear-gradient(150deg,#141e34,#10182a);border:1px solid var(--line);border-radius:14px;padding:18px}
 .panel h2{font-size:14px;margin:0 0 14px;letter-spacing:.05em}.field{margin-bottom:14px}.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
-select,button{font:inherit;color:var(--text);background:#0d1628;border:1px solid #34445f;border-radius:8px;padding:10px;width:100%}button{background:#24456f;border-color:#3a6ba3;cursor:pointer;font-weight:700}button:disabled{opacity:.5}
+select,button,input[type=date],input[type=number]{font:inherit;color:var(--text);background:#0d1628;border:1px solid #34445f;border-radius:8px;padding:10px;width:100%}button{background:#24456f;border-color:#3a6ba3;cursor:pointer;font-weight:700}button:disabled{opacity:.5}
 .muted{color:var(--muted)}.statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.stat{background:#0d1628;border:1px solid var(--line);border-radius:10px;padding:13px}.stat small{color:var(--muted);display:block}.stat strong{font-size:18px;display:block;margin-top:4px}
 .content{display:grid;gap:16px}.chartbox{height:300px;background:#0c1425;border:1px solid var(--line);border-radius:10px;padding:10px}.chartbox svg{width:100%;height:100%}.twocol{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .signal{border:1px solid var(--line);background:#0d1628;border-radius:12px;padding:16px}.signal .state{font-size:23px;font-weight:800;margin:6px 0}.signal.no .state{color:var(--amber)}.signal.yes .state{color:var(--green)}
@@ -21,6 +21,17 @@ select,button{font:inherit;color:var(--text);background:#0d1628;border:1px solid
 <div class="field"><label for="side">Option side</label><select id="side"><option value="CE">CALL (CE)</option><option value="PE">PUT (PE)</option></select></div>
 <div class="field"><label for="contract">Available strike / expiry</label><select id="contract" disabled><option>Select a date first</option></select></div>
 <div class="field"><button id="analyze">ANALYZE SELECTED CONTRACT</button></div><div class="field"><button id="backtest">RUN SINGLE-CONTRACT PAPER REPLAY</button></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>DATE-RANGE BACKTEST</h2>
+<div class="field"><label for="rangeStart">Start date</label><input id="rangeStart" type="date"></div>
+<div class="field"><label for="rangeEnd">End date</label><input id="rangeEnd" type="date"></div>
+<div class="field"><label for="strikeOffset">Strike offset from daily ATM (steps)</label><input id="strikeOffset" type="number" min="-10" max="10" value="0"></div>
+<div class="field"><label for="lots">Lots</label><input id="lots" type="number" min="1" max="10" value="2"></div>
+<div class="field"><label for="stopPct">Initial stop loss (%)</label><input id="stopPct" type="number" min="1" max="80" value="20"></div>
+<div class="field"><label for="targetOne">First target (option points)</label><input id="targetOne" type="number" min="1" value="10"></div>
+<div class="field"><label for="targetTwo">Second target (option points)</label><input id="targetTwo" type="number" min="2" value="20"></div>
+<div class="field"><button id="rangeRun">RUN DATE-RANGE PAPER BACKTEST</button></div>
+<div id="rangeStatus" class="warning">Partitioned data index is required for a date-range scan.</div>
 <div id="health" class="muted">Checking dataset…</div><div id="message" class="error"></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div class="muted">Contracts appear only when actual option candles exist on the selected date and match the contract manifest.</div></aside>
 <section class="content"><div class="statgrid"><div class="stat"><small>NIFTY SPOT</small><strong id="spotPrice">—</strong></div><div class="stat"><small>OPTION LTP</small><strong id="optionPrice">—</strong></div><div class="stat"><small>RSI CONTEXT</small><strong id="rsi">1m + completed 5m</strong></div><div class="stat"><small>MARKET REGIME</small><strong id="regime">—</strong></div></div>
@@ -28,7 +39,8 @@ select,button{font:inherit;color:var(--text);background:#0d1628;border:1px solid
 <div class="panel"><h2>SELECTED OPTION · 1-MINUTE PRICE</h2><div class="chartbox"><svg id="optionChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
 <div class="twocol"><div class="signal no" id="signal"><div class="muted">ASTRA FILTER RESULT</div><div class="state">NO TRADE</div><div id="reasons" class="muted">Choose a date and actual contract, then analyze.</div></div>
 <div class="panel"><h2>DATA COVERAGE</h2><div id="capabilities" class="muted">Loading capabilities…</div><div class="warning">Historical bid/ask, IV and Greeks are absent from provided candles. ASTRA marks them unavailable rather than fabricating them.</div></div></div>
-<div class="panel"><h2>PAPER REPLAY RESULT</h2><pre id="backtestResult" class="muted">No replay has been run.</pre></div></section></div>
+<div class="panel"><h2>SINGLE-CONTRACT PAPER REPLAY</h2><pre id="backtestResult" class="muted">No replay has been run.</pre></div>
+<div class="panel"><h2>DATE-RANGE BACKTEST · TRADE JOURNAL & MFE/MAE</h2><pre id="rangeResult" class="muted">No range backtest has been run.</pre></div></section></div>
 <div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
 <script>
 const el=id=>document.getElementById(id);let contracts=[];
@@ -42,6 +54,8 @@ function error(e){el('message').textContent=e.message||String(e)}
 function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
 async function loadDates(){try{const results=await Promise.all([api('/api/dates'),api('/api/health'),api('/api/capabilities')]),d=results[0],h=results[1],c=results[2];
 el('date').innerHTML=d.dates.map(x=>'<option value="'+x+'">'+x+'</option>').join('');
+if(d.dates.length){el('rangeStart').value=d.dates[0];el('rangeEnd').value=d.dates[d.dates.length-1];}
+el('rangeStatus').textContent=h.options_parquet_indexed?'Date-partitioned Parquet index detected. Range backtest is enabled.':'Run python scripts/build_option_index.py once after git lfs pull to enable fast date-range backtests.';
 el('health').textContent='Dataset: '+h.status+' · '+h.spot_dates+' spot dates · '+h.dataset_first_date+' → '+h.dataset_last_date+(h.options_parquet_indexed?' · Parquet indexed':' · source CSV mode');
 el('capabilities').innerHTML='<b>Implemented</b><br>'+c.implemented.join('<br>')+'<br><br><b>Not available in source</b><br>'+c.not_available_in_source_data.join('<br>');await loadContracts()}catch(e){error(e);el('health').textContent='Dataset not ready'}}
 async function loadContracts(){try{el('message').textContent='';const d=await api('/api/strikes?trade_date='+el('date').value+'&option_type='+el('side').value);contracts=d.contracts;el('contract').disabled=!contracts.length;
@@ -55,5 +69,28 @@ el('regime').textContent=s.regime;el('spotPrice').textContent=s.spot_price==null
 el('signal').className='signal '+(s.action==='NO_TRADE'?'no':'yes');el('signal').querySelector('.state').textContent=s.action.replace('_',' ');
 el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'All filters passed.'}catch(e){error(e)}}
 async function backtest(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/backtest/contract?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value);el('backtestResult').textContent=JSON.stringify(d,null,2)}catch(e){error(e)}}
-el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);loadDates();
+
+async function runRange(){
+ try{
+  const params=new URLSearchParams({
+   start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
+   option_type:el('side').value,strike_offset:el('strikeOffset').value,
+   lots:el('lots').value,stop_loss_pct:el('stopPct').value,
+   first_target_points:el('targetOne').value,second_target_points:el('targetTwo').value,
+   trail_after_second_target:'true',trail_step_points:'5'
+  });
+  const result=await api('/api/backtest/range?'+params.toString());
+  const summary={
+   status:result.status,range:result.start_date+' → '+result.end_date,
+   side:result.option_type,trades:result.trades_count,skippedDays:result.skipped_days,
+   winRatePct:result.win_rate_pct,grossPnL:result.gross_pnl,netPnL:result.net_pnl,
+   profitFactor:result.profit_factor,maxDrawdown:result.max_drawdown,
+   averageMFE:result.average_mfe_points,averageMAE:result.average_mae_points,
+   parameters:result.parameters,trades:result.trades,skipped:result.skipped,
+   limitations:result.limitations
+  };
+  el('rangeResult').textContent=JSON.stringify(summary,null,2);
+ }catch(e){el('rangeResult').textContent=e.message;error(e)}
+}
+el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);el('rangeRun').addEventListener('click',runRange);loadDates();
 </script></body></html>
