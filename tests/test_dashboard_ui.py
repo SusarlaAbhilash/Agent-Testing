@@ -56,3 +56,15 @@ def test_manual_testing_workspace_has_three_candle_and_rsi_charts():
     assert "full_exit_at_option_rsi" in source
     assert "Inspect CE one-minute candle table" in source
     assert "Inspect PE one-minute candle table" in source
+
+
+
+def test_dashboards_prepare_historical_index_before_loading_contracts():
+    manual = (HTML.parent / "testing.html").read_text(encoding="utf-8")
+    dashboard = HTML.read_text(encoding="utf-8")
+    for source in (manual, dashboard):
+        assert "/api/index/status" in source
+        assert "/api/index/build" in source
+        assert "waitForOptionIndex" in source
+    assert "await waitForOptionIndex();" in manual
+    assert "await waitForOptionIndex();" in dashboard
