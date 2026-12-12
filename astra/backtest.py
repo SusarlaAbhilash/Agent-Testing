@@ -109,6 +109,8 @@ def build_signal_frame(
     frame["ema_spread_pct"] = spread
     frame["atr_expansion_ratio"] = atr_ratio
     frame["opposite_rsi_veto"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce") >= opposite_rsi_block
+    frame["opposite_rsi_available"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce").notna()
+    frame["opposite_rsi_missing_signal"] = frame["candidate_signal"] & ~frame["opposite_rsi_available"]
     frame["option_rsi_30_touch"] = selected_rsi <= 30
     frame["rsi_30_reclaim_blocked"] = (
         (frame["option_rsi_30_reclaim"] | frame["option_rsi_30_touch"])
@@ -119,7 +121,9 @@ def build_signal_frame(
     frame["premium_rejected_signal"] = frame["candidate_signal"] & ~frame["minimum_premium_ok"]
     frame["opposite_rsi_rejected_signal"] = frame["candidate_signal"] & frame["opposite_rsi_veto"]
     # Premium is finally checked against the next candle's entry OPEN in simulate_trade.
-    frame["buy_signal"] = (frame["candidate_signal"] & ~frame["opposite_rsi_veto"]).fillna(False)
+    frame["buy_signal"] = (
+        frame["candidate_signal"] & frame["opposite_rsi_available"] & ~frame["opposite_rsi_veto"]
+    ).fillna(False)
     frame["side"] = side
     return frame
 
@@ -350,6 +354,25 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
             skipped.append({"trade_date": day, "reason": str(exc), "instrument_key": contract["instrument_key"]})
             continue
         if not scan.empty:
+            missing_pair_rows = scan[scan["opposite_rsi_missing_signal"]]
+            if not missing_pair_rows.empty:
+                rejection_counts["no_complete_entry_confirmation"] += int(len(missing_pair_rows))
+                event = missing_pair_rows.iloc[0]
+                rejected_scenarios.append({
+                    "trade_date": day, "timestamp": str(event["timestamp"]), "side": option_type,
+                    "strike": strike, "expiry": expiry, "reason_code": "OPPOSITE_SIDE_DATA_UNAVAILABLE",
+                    "reason": "Same-strike, same-expiry opposite CE/PE RSI is unavailable; entry blocked.",
+                })
+            missing_pair_rows = scan[scan["opposite_rsi_missing_signal"]]
+            if not missing_pair_rows.empty:
+                rejection_counts["opposite_side_data_unavailable"] += int(len(missing_pair_rows))
+                event = missing_pair_rows.iloc[0]
+                add_rejection({
+                    "trade_date": day, "timestamp": str(event["timestamp"]), "side": side,
+                    "strike": strike, "expiry": expiry,
+                    "reason_code": "OPPOSITE_SIDE_DATA_UNAVAILABLE",
+                    "reason": "Same-strike, same-expiry opposite CE/PE RSI is unavailable; entry blocked.",
+                })
             trap_rows = scan[scan["rsi_30_reclaim_blocked"]]
             if not trap_rows.empty:
                 rejection_counts["rsi_30_opposite_side_trap"] += int(len(trap_rows))
@@ -477,6 +500,7 @@ def run_automatic_date_range_backtest(
     trades, skipped = [], []
     rejection_counts = {
         "opposite_side_rsi_above_60": 0,
+        "opposite_side_data_unavailable": 0,
         "rsi_30_reclaim_opposite_side_trap": 0,
         "entry_premium_below_floor": 0,
         "no_complete_entry_confirmation": 0,
