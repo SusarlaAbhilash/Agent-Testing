@@ -56,6 +56,14 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     option_rows = catalog.option_candles(d1, "NSE_FO|111|28-05-2026")
     assert len(option_rows) == 1
     assert option_rows[0]["close"] == 103
+    from scripts.build_option_index import build_partitioned_index
+    cache = tmp_path / "cache" / "options_parquet"
+    rows_written, partitions = build_partitioned_index(options, cache)
+    assert rows_written == 3
+    assert partitions == 2
+    cached_catalog = DataCatalog()
+    cached_contracts = cached_catalog.available_contracts(d1, "CE")
+    assert [c["instrument_key"] for c in cached_contracts] == ["NSE_FO|111|28-05-2026"]
 
 
 def test_spot_candles_aligns_nearest_future_vwap_by_timestamp(tmp_path, monkeypatch):
