@@ -101,7 +101,7 @@ def test_manual_chart_trade_markers_show_entry_breakeven_stop_and_exit():
     markers, trades, stop_line = _simulate_option(frame, "CE")
     assert [marker["kind"] for marker in markers] == ["SIGNAL", "ENTRY", "EXIT"]
     assert trades[0]["exit_reason"] == "BREAKEVEN STOP"
-    assert stop_line[1] == 80.8
+    assert abs(stop_line[1] - 80.8) < 1e-9
     assert stop_line[2] == 101.0
 
 
