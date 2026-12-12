@@ -42,7 +42,8 @@ def _status_snapshot() -> dict[str, Any]:
 
 def get_index_status() -> dict[str, Any]:
     """Return current index readiness, reconciling with the on-disk completion marker."""
-    if DataCatalog._valid_options_index():
+    valid = DataCatalog._valid_options_index()
+    if valid:
         with _LOCK:
             _STATUS.update({
                 "state": "ready",
@@ -50,8 +51,16 @@ def get_index_status() -> dict[str, Any]:
                 "message": "Historical option index is ready.",
                 "error": None,
             })
+    else:
+        with _LOCK:
+            if _STATUS["state"] == "ready":
+                _STATUS.update({
+                    "state": "not_started",
+                    "ready": False,
+                    "message": "The previous option index is stale or incomplete and must be rebuilt.",
+                })
     result = _status_snapshot()
-    result["ready"] = result["state"] == "ready" and DataCatalog._valid_options_index()
+    result["ready"] = valid
     return result
 
 
