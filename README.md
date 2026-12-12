@@ -62,8 +62,8 @@ The dashboard period presets use available trading sessions: 1, 2, 3, 5 sessions
 - `GET /api/candles/option?trade_date=YYYY-MM-DD&instrument_key=...`
 - `GET /api/analyze?trade_date=YYYY-MM-DD&instrument_key=...&side=CE|PE`
 - `GET /api/backtest/contract?trade_date=...&instrument_key=...&side=CE|PE`
-- `GET /api/backtest/range?start_date=...&end_date=...&option_type=CE|PE&strike_offset=0&min_option_premium=130&breakeven_rsi=50&exit_rsi=60`
-- `GET /api/backtest/auto-range?start_date=...&end_date=...&option_type=BOTH&min_option_premium=130`
+- `GET /api/backtest/range?start_date=...&end_date=...&option_type=CE|PE&strike_offset=0&breakeven_rsi=50&exit_rsi=60`
+- `GET /api/backtest/auto-range?start_date=...&end_date=...&option_type=BOTH`
 - `GET /api/chain/snapshot?trade_date=...&timestamp=...`
 - `GET /api/research/walk-forward?start_date=...&end_date=...&option_type=CE|PE&train_months=3&test_months=1`
 - TradingView scripts: `pine/ASTRA_NIFTY_Option_Tester_v6.pine` (1m) and `pine/ASTRA_NIFTY_Option_Tester_5m_v6.pine` (5m)
