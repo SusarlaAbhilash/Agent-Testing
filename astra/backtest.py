@@ -110,7 +110,6 @@ def build_signal_frame(
     frame["atr_expansion_ratio"] = atr_ratio
     frame["opposite_rsi_veto"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce") >= opposite_rsi_block
     frame["opposite_rsi_available"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce").notna()
-    frame["opposite_rsi_missing_signal"] = frame["candidate_signal"] & ~frame["opposite_rsi_available"]
     frame["option_rsi_30_touch"] = selected_rsi <= 30
     frame["rsi_30_reclaim_blocked"] = (
         (frame["option_rsi_30_reclaim"] | frame["option_rsi_30_touch"])
@@ -118,6 +117,7 @@ def build_signal_frame(
     )
     frame["minimum_premium_ok"] = pd.to_numeric(frame["option_close"], errors="coerce") >= min_option_premium
     frame["candidate_signal"] = (regime_ok & trend & breakout & rsi_ok & premium_momentum & volume_ok & oi_ok).fillna(False)
+    frame["opposite_rsi_missing_signal"] = frame["candidate_signal"] & ~frame["opposite_rsi_available"]
     frame["premium_rejected_signal"] = frame["candidate_signal"] & ~frame["minimum_premium_ok"]
     frame["opposite_rsi_rejected_signal"] = frame["candidate_signal"] & frame["opposite_rsi_veto"]
     # Premium is finally checked against the next candle's entry OPEN in simulate_trade.
