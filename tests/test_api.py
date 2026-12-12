@@ -180,16 +180,27 @@ def test_analyze_rejects_instrument_that_does_not_match_selected_side(client):
     assert response.status_code == 404
 
 
-def test_single_contract_backtest_api_returns_rejection_journal(client, monkeypatch):
+def test_single_contract_backtest_api_returns_rejection_journal_and_passes_risk_settings(client, monkeypatch):
     scan = pd.DataFrame({"buy_signal": [False, False]})
+    captured = {}
     monkeypatch.setattr(api, "build_signal_frame", lambda *args, **kwargs: scan)
-    monkeypatch.setattr(api, "simulate_trade", lambda *args, **kwargs: None)
+    def fake_simulate(scan, **kwargs):
+        captured.update(kwargs)
+        return None
+    monkeypatch.setattr(api, "simulate_trade", fake_simulate)
     monkeypatch.setattr(api, "collect_rejected_scenarios", lambda *args, **kwargs: [{"reason": "No signal"}])
     http, _ = client
-    response = http.get(f"/api/backtest/contract?trade_date={DAY}&instrument_key=CE-25000&side=CE")
+    response = http.get(
+        f"/api/backtest/contract?trade_date={DAY}&instrument_key=CE-25000&side=CE"
+        "&lots=3&stop_loss_pct=18&min_option_premium=140&breakeven_rsi=52&exit_rsi=62"
+    )
     assert response.status_code == 200
     assert response.json()["status"] == "NO_TRADE"
     assert response.json()["rejected_scenarios"][0]["reason"] == "No signal"
+    assert captured == {
+        "lots": 3, "lot_size": 65, "stop_loss_pct": 18.0,
+        "min_entry_premium": 140.0, "breakeven_rsi": 52.0, "exit_rsi": 62.0,
+    }
 
 
 @pytest.mark.parametrize(
@@ -211,3 +222,26 @@ def test_range_automatic_and_walk_forward_routes_call_their_engines(client, monk
     assert response.status_code == 200, response.text
     assert response.json()["engine"] == expected
     assert len(calls) == 1
+
+
+
+def test_api_rejects_invalid_query_values_and_unknown_contracts(client):
+    http, _ = client
+    assert http.get("/api/dates?unused=value").status_code == 200
+    assert http.get(f"/api/strikes?trade_date={DAY}&option_type=FUT").status_code == 422
+    assert http.get(f"/api/candles/option?trade_date={DAY}&instrument_key=UNKNOWN").status_code == 404
+    assert http.get(
+        f"/api/backtest/contract?trade_date={DAY}&instrument_key=CE-25000&side=CE&lots=0"
+    ).status_code == 422
+    assert http.get(
+        f"/api/research/walk-forward?start_date={DAY}&end_date={DAY}&option_type=CE&train_months=99"
+    ).status_code == 422
+
+
+def test_chain_snapshot_uses_daily_mapped_expiry_when_not_supplied(client):
+    http, _ = client
+    response = http.get(
+        f"/api/chain/snapshot?trade_date={DAY}&timestamp=2026-11-25T15:29:00%2B05:30"
+    )
+    assert response.status_code == 200
+    assert response.json()["expiry"] == EXPIRY
