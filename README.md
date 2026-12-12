@@ -30,7 +30,7 @@ Open `http://127.0.0.1:8000` in your browser.
 
 ### Build a local options index
 
-The options CSV is large. Run `python scripts/build_option_index.py` once after `git lfs pull`. This creates a date-partitioned, compressed Parquet cache under `data/cache/options_parquet`. The contract selector, option charts and backtest endpoints require this cache to avoid repeatedly scanning the 586 MB CSV. The cache is ignored by Git and stays on your machine. Remove `data/cache/options_parquet` to rebuild. Set `ASTRA_DATA_DIR` when the historical CSV files are stored outside the repository.
+The options CSV is large. Run `python scripts/build_option_index.py` once after `git lfs pull`. This creates a date-partitioned, compressed Parquet cache under `data/cache/options_parquet`. The contract selector, option charts and backtest endpoints require this cache to avoid repeatedly scanning the 586 MB CSV. The builder writes a completion manifest containing the source file size and modification fingerprint; ASTRA only trusts the cache when that manifest matches the current CSV. The cache is ignored by Git and stays on your machine. Remove `data/cache/options_parquet` to rebuild. Set `ASTRA_DATA_DIR` when the historical CSV files are stored outside the repository.
 
 ## Initial analysis filters
 
