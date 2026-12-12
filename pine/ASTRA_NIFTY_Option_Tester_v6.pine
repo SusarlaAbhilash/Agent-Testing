@@ -103,15 +103,23 @@ var float initialStop = na
 var float runnerStop = na
 var float peakSinceEntry = na
 var bool runnerTrailActive = false
+var bool firstTargetComplete = false
+var int observedOpenTrades = 0
 
-bool newPosition = strategy.position_size > 0 and strategy.position_size[1] <= 0
 bool flatNow = strategy.position_size == 0
 
-if newPosition
+// Detect a new open trade by the open-trade count. This also works when
+// calc_on_order_fills recalculates several times inside the same chart bar.
+if strategy.opentrades > observedOpenTrades
     initialStop := strategy.position_avg_price * (1 - stopLossPct / 100)
     runnerStop := initialStop
     peakSinceEntry := high
     runnerTrailActive := false
+    firstTargetComplete := false
+observedOpenTrades := strategy.opentrades
+
+if strategy.position_size > 0 and strategy.position_size < totalQuantity
+    firstTargetComplete := true
 
 if strategy.position_size > 0
     float entryPrice = strategy.position_avg_price
@@ -133,9 +141,10 @@ if strategy.position_size > 0
 
     // First unit: +10 point partial exit. If only one lot is selected,
     // that lot is the first unit and the runner quantity is zero.
-    strategy.exit("TARGET_1", from_entry = "NIFTY_OPTION_BUY",
-         qty = firstExitQuantity, limit = target1, stop = initialStop,
-         comment_profit = "T1 + points", comment_loss = "Initial / breakeven stop")
+    if not firstTargetComplete
+        strategy.exit("TARGET_1", from_entry = "NIFTY_OPTION_BUY",
+             qty = firstExitQuantity, limit = target1, stop = initialStop,
+             comment_profit = "T1 + points", comment_loss = "Initial / breakeven stop")
 
     if runnerQuantity > 0
         if trailRunner
@@ -156,6 +165,8 @@ if flatNow
     runnerStop := na
     peakSinceEntry := na
     runnerTrailActive := false
+    firstTargetComplete := false
+    observedOpenTrades := strategy.opentrades
 
 if longSignal and strategy.position_size == 0
     strategy.entry("NIFTY_OPTION_BUY", strategy.long, qty = totalQuantity,
