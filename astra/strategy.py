@@ -32,6 +32,9 @@ class Signal:
     relative_volume: float | None = None
     oi_change: float | None = None
     premium_change: float | None = None
+    opposite_option_rsi: float | None = None
+    option_rsi_30_reclaim: bool = False
+    opposite_rsi_veto: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -41,7 +44,13 @@ def _finite(value) -> bool:
     return value is not None and not pd.isna(value) and np.isfinite(float(value))
 
 
-def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -> Signal:
+def analyze_latest(
+    spot: pd.DataFrame,
+    option: pd.DataFrame,
+    side: OptionSide,
+    opposite_option: pd.DataFrame | None = None,
+    opposite_rsi_block: float = 60.0,
+) -> Signal:
     """Conservative NIFTY option-buy filter; research only, never routes orders."""
     if side not in ("CE", "PE"):
         raise ValueError("side must be CE or PE")
@@ -63,8 +72,21 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
                       (f"Latest option candle is {option_age_seconds:.0f} seconds away from the latest NIFTY candle; max allowed age is 60 seconds.",),
                       ("No CE/PE decision is made from stale or future-dated option data.",))
 
+    if opposite_rsi_block <= 0:
+        raise ValueError("opposite_rsi_block must be positive")
     s = add_spot_indicators(spot)
     o = add_option_indicators(option)
+    opposite_option_rsi = np.nan
+    if opposite_option is not None and not opposite_option.empty:
+        opposite = add_option_indicators(opposite_option)
+        opposite["timestamp"] = pd.to_datetime(opposite["timestamp"], utc=True, errors="coerce")
+        opposite = opposite.dropna(subset=["timestamp"]).sort_values("timestamp")
+        aligned_opposite = opposite[opposite["timestamp"] <= spot_last_time]
+        if not aligned_opposite.empty:
+            opposite_timestamp = aligned_opposite.iloc[-1]["timestamp"]
+            age_seconds = (spot_last_time - opposite_timestamp).total_seconds()
+            if 0 <= age_seconds <= 60 and _finite(aligned_opposite.iloc[-1]["rsi_option"]):
+                opposite_option_rsi = float(aligned_opposite.iloc[-1]["rsi_option"])
     s5 = resample_spot_5m(spot)
     last_s, last_o = s.iloc[-1], o.iloc[-1]
     timestamp = pd.to_datetime(last_s["timestamp"], utc=True)
@@ -116,7 +138,10 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
     premium_change = float(last_o.premium_change) if _finite(last_o.premium_change) else np.nan
     option_momentum = _finite(last_o.ema_9) and float(last_o.close) > float(last_o.ema_9)
     # Buying either CE or PE requires the selected option premium itself to show strength.
-    option_rsi_ok = _finite(option_rsi) and option_rsi >= 50
+    previous_option_rsi = float(o["rsi_option"].iloc[-2]) if len(o) >= 2 and _finite(o["rsi_option"].iloc[-2]) else np.nan
+    option_rsi_30_reclaim = _finite(previous_option_rsi) and _finite(option_rsi) and previous_option_rsi < 30 <= option_rsi
+    option_rsi_ok = option_rsi_30_reclaim
+    opposite_rsi_veto = _finite(opposite_option_rsi) and opposite_option_rsi >= opposite_rsi_block
     volume_ok = _finite(relvol) and relvol >= 1.10
     # Treat rising OI as long buildup only when the selected option premium rises too.
     oi_ok = (_finite(oi_change) and _finite(premium_change) and _finite(last_o.oi)
@@ -153,14 +178,16 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
     if not option_momentum:
         reasons.append("Selected option premium is not above its 9-period EMA.")
     if not option_rsi_ok:
-        reasons.append("Selected option RSI does not confirm premium momentum.")
+        reasons.append("Selected option RSI has not crossed upward through 30 after being below 30.")
+    if opposite_rsi_veto:
+        reasons.append(f"Trade rejected: opposite-side option RSI is at/above {opposite_rsi_block}.")
     if not volume_ok:
         reasons.append("Option relative-volume confirmation (1.10x) is missing.")
     if not oi_ok:
         reasons.append("Selected option does not show simultaneous premium increase and positive OI change (long-buildup filter).")
 
     regime_permits_entry = regime in ("BULLISH", "BEARISH", "VOLATILITY_EXPANSION")
-    passed = regime_permits_entry and side_trend and breakout_ok and rsi_ok and option_momentum and option_rsi_ok and volume_ok and oi_ok
+    passed = regime_permits_entry and side_trend and breakout_ok and rsi_ok and option_momentum and option_rsi_ok and volume_ok and oi_ok and not opposite_rsi_veto
     diagnostics = {
         "rsi_1m": rsi1,
         "rsi_5m": rsi5,
@@ -172,6 +199,9 @@ def analyze_latest(spot: pd.DataFrame, option: pd.DataFrame, side: OptionSide) -
         "relative_volume": relvol if _finite(relvol) else None,
         "oi_change": oi_change if _finite(oi_change) else None,
         "premium_change": premium_change if _finite(premium_change) else None,
+        "opposite_option_rsi": opposite_option_rsi if _finite(opposite_option_rsi) else None,
+        "option_rsi_30_reclaim": bool(option_rsi_30_reclaim),
+        "opposite_rsi_veto": bool(opposite_rsi_veto),
     }
     if passed:
         return Signal(f"BUY_{side}", side, regime, 100, ts, float(last_s.close), float(last_o.close),
