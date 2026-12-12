@@ -209,7 +209,7 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
         "data_capabilities": {
             "spot_1m": True,
             "option_ohlcv_oi": True,
-            "basis_adjusted_futures_vwap_proxy": True,
+            "built_in_strategy_indicators": "Option RSI(14) only",
             "historical_bid_ask": False,
             "historical_iv": False,
             "historical_greeks": False,
@@ -272,7 +272,7 @@ def contract_backtest(
             "trading_symbol": contract["trading_symbol"], "strike": contract["strike"], "expiry": contract["expiry"],
             "signal_bars": int(scan["buy_signal"].sum()) if not scan.empty else 0,
             "rejected_scenarios": rejected,
-            "reason": "No eligible next-open entry after RSI-30 reclaim, opposite-side RSI and premium-floor checks.",
+            "reason": "No confirmed RSI-30 reclaim on a green option candle with an available opposite-side RSI <= 60.",
         }
     trade.update({
         "trade_date": trade_date.isoformat(), "instrument_key": instrument_key,
@@ -364,8 +364,47 @@ def walk_forward_research(
 
 @app.get("/api/capabilities")
 def capabilities():
-    return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
-        "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract and date-range paper backtests", "RSI 30 reclaim entry trigger", "RSI 50 cost-to-cost stop management", "RSI 60 full-position exit", "same-strike CE/PE opposite RSI veto", "automatic mapped-strike scanner and rejection journal", "minimum option premium filter", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
-        "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
-        "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}
+    return {
+        "implemented": [
+            "NIFTY spot 1m candlestick chart (visual context only)",
+            "NIFTY option 1m OHLCV/OI history",
+            "date-aware actual CE/PE contract selector",
+            "Wilder RSI(14) with SMA initialization",
+            "option RSI-30 reclaim entry (previous <=30, current >30)",
+            "green option signal candle confirmation",
+            "same-strike and same-expiry opposite-option RSI veto (>60 blocks; exactly 60 allowed)",
+            "missing/stale opposite RSI blocks new entries",
+            "RSI-50 full-position cost-to-cost stop",
+            "RSI-60 full-position exit",
+            "signal-candle-close historical entry and RSI-exit-candle-close fill",
+            "single-contract and date-range paper backtests",
+            "automatic mapped-strike scanner and RSI rejection journal",
+            "historical OI/volume option-chain display (not used by strategy)",
+            "MFE/MAE and trade journal output",
+            "dataset integrity audit",
+            "rolling out-of-sample research using the same RSI-only rules",
+        ],
+        "prohibited_from_builtin_strategy": [
+            "EMA",
+            "VWAP",
+            "MACD",
+            "Bollinger Bands",
+            "ADX",
+            "NIFTY trend or breakout filters",
+            "volume or OI entry filters",
+            "fixed profit targets",
+            "partial profit booking",
+            "additional candle patterns",
+        ],
+        "not_available_in_source_data": [
+            "historical option bid/ask",
+            "historical implied volatility",
+            "historical Greeks",
+        ],
+        "not_enabled": [
+            "live orders",
+            "broker credentials",
+            "automated execution",
+            "production-grade strategy learning",
+        ],
+    }
