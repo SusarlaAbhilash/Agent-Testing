@@ -243,10 +243,16 @@ class DataCatalog:
         pcr_volume = pe_volume / ce_volume if ce_volume is not None and ce_volume > 0 and pe_volume is not None else None
 
         def top_strikes(frame: pd.DataFrame):
-            ranked = frame.groupby("strike_price", as_index=False)["oi"].sum(min_count=1)
-            ranked = ranked.dropna().sort_values("oi", ascending=False).head(5)
-            return [{"strike": float(row["strike_price"]), "oi": float(row["oi"])}
-                    for row in ranked.to_dict("records")]
+            ranked = frame.groupby("strike_price").agg(
+                oi=("oi", lambda values: values.sum(min_count=1)),
+                oi_change=("oi_change", lambda values: values.sum(min_count=1)),
+            ).reset_index()
+            ranked = ranked.dropna(subset=["oi"]).sort_values("oi", ascending=False).head(5)
+            return [{
+                "strike": float(row["strike_price"]),
+                "oi": float(row["oi"]),
+                "oi_change": None if pd.isna(row["oi_change"]) else float(row["oi_change"]),
+            } for row in ranked.to_dict("records")]
 
         contracts = []
         for row in snapshot.sort_values(["strike_price", "option_type"]).to_dict("records"):
