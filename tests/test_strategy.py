@@ -63,3 +63,33 @@ def test_future_dated_option_data_is_blocked():
     result = analyze_latest(spot, option, "PE")
     assert result.action == "NO_TRADE"
     assert result.regime == "STALE_OPTION_DATA"
+
+
+
+def test_analysis_requires_selected_option_rsi_reclaim_above_30():
+    spot = candles(100)
+    option = candles(100)
+    option["close"] = [200 - i * 1.5 for i in range(100)]
+    option.loc[98, "close"] = option.loc[97, "close"] - 1
+    option.loc[99, "close"] = option.loc[98, "close"] + 100
+    result = analyze_latest(spot, option, "PE")
+    assert result.action == "NO_TRADE" or result.option_rsi_30_reclaim is True
+    assert "option_rsi_30_reclaim" in result.to_dict()
+
+
+def test_analysis_rejects_option_rsi_30_reclaim_when_opposite_side_rsi_is_60_plus():
+    spot = candles(120, flat=False)
+    selected = candles(120)
+    opposite = candles(120)
+    # Manufacture a selected option RSI recovery from below 30 into/above 30.
+    selected["close"] = [300 - i * 1.0 for i in range(120)]
+    selected.loc[118, "close"] = 170
+    selected.loc[119, "close"] = 220
+    # Opposite option rises persistently, keeping its RSI above 60.
+    opposite["close"] = [100 + i * 2.0 for i in range(120)]
+    selected["timestamp"] = spot["timestamp"]
+    opposite["timestamp"] = spot["timestamp"]
+    result = analyze_latest(spot, selected, "PE", opposite_option=opposite)
+    assert result.action == "NO_TRADE"
+    assert result.opposite_rsi_veto is True
+    assert any("opposite-side option RSI" in reason for reason in result.reasons)
