@@ -234,6 +234,8 @@ def run_rsi_only_backtest(catalog, *, start_date, end_date, lots, stop_loss_pct,
     scanned_candles = 0
     rsi_crosses = green_crosses = eligible_entries = missing_pair = opposite_veto = 0
 
+    day_data_by_date = {day: group for day, group in option_data.groupby("trade_date", sort=False)}
+
     for mapping_row in mapping.to_dict("records"):
         day = mapping_row["trade_date"]
         expiry = iso_date(mapping_row.get("expiry"))
@@ -246,7 +248,9 @@ def run_rsi_only_backtest(catalog, *, start_date, end_date, lots, stop_loss_pct,
                 except ValueError:
                     pass
 
-        day_data = option_data[option_data["trade_date"] == day]
+        day_data = day_data_by_date.get(day)
+        if day_data is None:
+            day_data = option_data.iloc[0:0]
         groups = {key: value.sort_values("timestamp").reset_index(drop=True)
                   for key, value in day_data.groupby("instrument_key", sort=False)}
         contracts = []
