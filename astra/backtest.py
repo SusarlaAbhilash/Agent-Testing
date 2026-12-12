@@ -592,17 +592,9 @@ def run_automatic_date_range_backtest(
             (round(float(item["strike"]), 2), str(item.get("option_type", "")).upper()): item
             for item in all_contracts
         }
-        grouped = {}
-        if hasattr(catalog, "option_day_candles"):
-            day_candles = catalog.option_day_candles(day)
-            if day_candles is not None and not day_candles.empty:
-                day_candles = day_candles.copy()
-                day_candles["instrument_key"] = day_candles["instrument_key"].astype(str)
-                grouped = {
-                    key: value.sort_values("timestamp").copy()
-                    for key, value in day_candles.groupby("instrument_key", sort=False)
-                }
-        spot = pd.DataFrame(catalog.spot_candles(day))
+        option_reader = getattr(catalog, "option_history_candles", catalog.option_candles)
+        spot_reader = getattr(catalog, "spot_history_candles", catalog.spot_candles)
+        spot = pd.DataFrame(spot_reader(day))
         candidates = []
 
         for contract in contracts_for_day:
@@ -611,22 +603,18 @@ def run_automatic_date_range_backtest(
             strike = round(float(contract["strike"]), 2)
             opposite_side = "PE" if side == "CE" else "CE"
             opposite_contract = by_pair.get((strike, opposite_side))
-            option = grouped.get(str(contract["instrument_key"]))
-            if option is None:
-                option = pd.DataFrame(catalog.option_candles(day, contract["instrument_key"]))
-            opposite_option = None
-            if opposite_contract is not None:
-                opposite_option = grouped.get(str(opposite_contract["instrument_key"]))
-                if opposite_option is None:
-                    opposite_option = pd.DataFrame(
-                        catalog.option_candles(day, opposite_contract["instrument_key"])
-                    )
+            option = pd.DataFrame(option_reader(day, contract["instrument_key"]))
+            opposite_option = (
+                pd.DataFrame(option_reader(day, opposite_contract["instrument_key"]))
+                if opposite_contract is not None else None
+            )
 
             try:
                 scan = build_signal_frame(
                     spot, option, side,
                     opposite_option=opposite_option,
                     opposite_rsi_block=opposite_rsi_block,
+                    session_date=day,
                 )
             except ValueError as exc:
                 add_rejection({
