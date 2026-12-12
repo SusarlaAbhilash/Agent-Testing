@@ -52,22 +52,20 @@ jobs:
           python scripts/run_one_year_backtest.py \
             --lots 2 \
             --stop-loss-pct 20 \
-            --min-premium 130 \
-            --opposite-rsi-block 60 \
             --breakeven-rsi 50 \
             --exit-rsi 60 \
             --slippage-points 0 \
             --charges-per-lot 0 \
-            --output-dir reports/one_year
+            --output-dir reports/rsi_only_one_year
 
       - name: Publish headline results in workflow summary
-        run: cat reports/one_year/strategy_summary.md >> "$GITHUB_STEP_SUMMARY"
+        run: cat reports/rsi_only_one_year/strategy_summary_rsi_only.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload full trade journals and breakdowns
         uses: actions/upload-artifact@v4
         with:
           name: ASTRA-NIFTY-One-Year-Backtest
-          path: reports/one_year/
+          path: reports/rsi_only_one_year/
           if-no-files-found: error
           retention-days: 90
           compression-level: 6
