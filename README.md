@@ -9,7 +9,7 @@ The current run summary describes data from 2025-11-26 through 2026-11-25, with 
 | File | Use |
 |---|---|
 | `historical_data/output_1m/NIFTY_spot_1m.csv` | NIFTY spot OHLCV, one minute (volume is zero in inspected sample) |
-| `historical_data/output_1m/NIFTY_fut_1m.csv` | Futures volume and session VWAP reference only |
+| `historical_data/output_1m/NIFTY_fut_1m.csv` | Retained source file; not loaded or used by the RSI-only strategy |
 | `historical_data/output_1m/NIFTY_options_ATM10_1m.csv` | NIFTY option OHLCV/OI (Git LFS) |
 | `historical_data/output_1m/contract_manifest 1 min.csv` | Contract key, strike, CE/PE, expiry and lot-size metadata |
 | `historical_data/output_1m/daily_atm_mapping 1 min.csv` | Date-wise ATM/strike mapping and expected contract counts |
