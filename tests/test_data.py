@@ -64,6 +64,8 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     cached_catalog = DataCatalog()
     cached_contracts = cached_catalog.available_contracts(d1, "CE")
     assert [c["instrument_key"] for c in cached_contracts] == ["NSE_FO|111|28-05-2026"]
+    cached_rows = cached_catalog.option_candles(d1, "NSE_FO|111|28-05-2026")
+    assert len(cached_rows) == 1 and cached_rows[0]["close"] == 103
 
 
 def test_spot_candles_aligns_nearest_future_vwap_by_timestamp(tmp_path, monkeypatch):
