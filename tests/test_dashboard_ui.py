@@ -33,3 +33,26 @@ def test_dashboard_has_trade_journal_and_performance_visuals():
     assert "Trade P&amp;L distribution" in source
     assert "Fold-by-fold results" in source
     assert "Training candidate comparison" in source
+
+
+def test_manual_testing_workspace_has_three_candle_and_rsi_charts():
+    page = HTML.parent / "testing.html"
+    source = page.read_text(encoding="utf-8")
+    for element_id in (
+        "tradeDate",
+        "strikePair",
+        "spotPriceChart",
+        "spotRsiChart",
+        "cePriceChart",
+        "ceRsiChart",
+        "pePriceChart",
+        "peRsiChart",
+        "ceChecks",
+        "peChecks",
+    ):
+        assert f'id="{element_id}"' in source
+    assert "/api/testing/session?" in source
+    assert "BUY SIGNAL" in source
+    assert "RSI 60 EXIT" in source
+    assert "Inspect CE one-minute candle table" in source
+    assert "Inspect PE one-minute candle table" in source
