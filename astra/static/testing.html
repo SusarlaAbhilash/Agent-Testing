@@ -145,7 +145,7 @@ td:first-child,th:first-child{text-align:left}
  <div class="section-title"><h2>1-minute script defaults</h2><span>Read-only reference to ASTRA_NIFTY_Option_Tester_v6.pine</span></div>
  <section class="panel">
   <div class="rule-grid" id="ruleGrid"></div>
-  <div class="rules-disclaimer">Historical visualization only. Entry is at the confirmed RSI signal candle close. No EMA, VWAP, MACD, ADX, breakout, volume or OI conditions are used for entries. RSI 50 moves the full-position protective stop to entry from the following candle; RSI crossing 60 exits the full position. No partial targets or price targets. This page does not place orders.</div>
+  <div class="rules-disclaimer">Historical paper testing only. Entry uses the selected option RSI(14): previous RSI <=30, current confirmed RSI >30, a green option candle, and the same-strike/same-expiry opposite option RSI <=60. Entry is at the signal candle close. RSI 50 moves the full-position protective stop to entry from the following candle; a confirmed RSI cross to 60 exits the full position. No price targets or partial exits. NIFTY RSI is visual context only. This page does not place orders.</div>
   <p class="note" style="margin:10px 0 0">NIFTY RSI is displayed for reference only. Entry decisions use the selected CE/PE option RSI and its same-strike, same-expiry opposite-side RSI.</p>
  </section>
  <div class="status" id="errorBox"></div>
