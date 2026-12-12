@@ -31,7 +31,7 @@ def _start_missing_option_index():
 
 def _require_option_index():
     if not catalog.health()["options_parquet_indexed"]:
-        raise HTTPException(status_code=409, detail="Build the date-partitioned option index first: python scripts/build_option_index.py")
+        raise HTTPException(status_code=409, detail="Historical option index is not ready. Check GET /api/index/status and retry with POST /api/index/build.")
 
 @app.exception_handler(DataUnavailable)
 async def data_unavailable_handler(_, exc: DataUnavailable):
@@ -160,14 +160,17 @@ def chain_snapshot(
 def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_length=1),
             side: Literal["CE", "PE"] = Query(...)):
     _require_option_index()
-    spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
-    option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
-    if spot.empty or option.empty: raise HTTPException(status_code=404, detail="Spot or option candles are unavailable for this selection.")
     selected = next(
         (item for item in catalog.available_contracts(trade_date.isoformat(), side)
          if item["instrument_key"] == instrument_key),
         None,
     )
+    if selected is None:
+        raise HTTPException(status_code=404, detail="Selected instrument key does not match an actual contract of the requested option side on this date.")
+    spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
+    option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
+    if spot.empty or option.empty:
+        raise HTTPException(status_code=404, detail="Spot or option candles are unavailable for this selection.")
     chain_context = None
     selected_pair = None
     opposite_option = None
