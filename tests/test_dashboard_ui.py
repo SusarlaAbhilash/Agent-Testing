@@ -68,3 +68,43 @@ def test_dashboards_prepare_historical_index_before_loading_contracts():
         assert "waitForOptionIndex" in source
     assert "await waitForOptionIndex();" in manual
     assert "await waitForOptionIndex();" in dashboard
+
+
+
+def test_every_dashboard_button_has_a_click_handler_and_api_endpoint():
+    dashboard = HTML.read_text(encoding="utf-8")
+    manual = (HTML.parent / "testing.html").read_text(encoding="utf-8")
+    for page in (dashboard, manual):
+        import re
+        button_ids = re.findall(r'<button[^>]*id=["']([^"']+)["']', page)
+        for button_id in button_ids:
+            assert re.search(
+                rf'getElementById\(["']{re.escape(button_id)}["']\)|\$\(["']{re.escape(button_id)}["']\)',
+                page,
+            )
+            assert re.search(
+                rf'["']{re.escape(button_id)}["']\.addEventListener\(["']click["']',
+                page,
+            ), f"Button {button_id} has no click handler."
+    assert "min_option_premium:el('minOptionPremium').value" in dashboard
+    assert "stop_loss_pct:el('stopPct').value" in dashboard
+    assert "breakeven_rsi:el('rsiBreakeven').value" in dashboard
+    assert "exit_rsi:el('rsiExit').value" in dashboard
+    assert "selectionRequestSequence" in dashboard
+    assert "resetWorkspace()" in manual
+    assert "pairRequestSequence" in manual
+
+
+def test_frontend_api_paths_exist_in_fastapi_router():
+    from astra.api import app
+
+    registered = {route.path for route in app.routes}
+    required = {
+        "/api/health", "/api/index/status", "/api/index/build", "/api/dates",
+        "/api/strikes", "/api/candles/spot", "/api/candles/option",
+        "/api/testing/session", "/api/chain/snapshot", "/api/analyze",
+        "/api/backtest/contract", "/api/backtest/range",
+        "/api/backtest/auto-range", "/api/research/walk-forward",
+        "/api/capabilities",
+    }
+    assert required <= registered
