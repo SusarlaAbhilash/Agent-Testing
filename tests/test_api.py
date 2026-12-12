@@ -22,7 +22,7 @@ class FakeCatalog:
             self._spot.append({
                 "timestamp": ts.isoformat(), "open": close - 0.2,
                 "high": close + 1.0, "low": close - 1.0, "close": close,
-                "volume": 1000 + i, "vwap_proxy": close - 0.1,
+                "volume": 1000 + i,
             })
             for key, base, drift in (("CE-25000", 150.0, 0.2), ("PE-25000", 160.0, -0.1)):
                 option_close = base + i * drift
@@ -192,14 +192,14 @@ def test_single_contract_backtest_api_returns_rejection_journal_and_passes_risk_
     http, _ = client
     response = http.get(
         f"/api/backtest/contract?trade_date={DAY}&instrument_key=CE-25000&side=CE"
-        "&lots=3&stop_loss_pct=18&min_option_premium=140&breakeven_rsi=52&exit_rsi=62"
+        "&lots=3&stop_loss_pct=18&breakeven_rsi=52&exit_rsi=62"
     )
     assert response.status_code == 200
     assert response.json()["status"] == "NO_TRADE"
     assert response.json()["rejected_scenarios"][0]["reason"] == "No signal"
     assert captured == {
         "lots": 3, "lot_size": 65, "stop_loss_pct": 18.0,
-        "min_entry_premium": 140.0, "breakeven_rsi": 52.0, "exit_rsi": 62.0,
+        "breakeven_rsi": 52.0, "exit_rsi": 62.0,
     }
 
 

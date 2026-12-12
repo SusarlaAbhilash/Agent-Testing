@@ -9,7 +9,7 @@ The current run summary describes data from 2025-11-26 through 2026-11-25, with 
 | File | Use |
 |---|---|
 | `historical_data/output_1m/NIFTY_spot_1m.csv` | NIFTY spot OHLCV, one minute (volume is zero in inspected sample) |
-| `historical_data/output_1m/NIFTY_fut_1m.csv` | Futures volume and session VWAP reference only |
+| `historical_data/output_1m/NIFTY_fut_1m.csv` | Retained source file; not loaded or used by the RSI-only strategy |
 | `historical_data/output_1m/NIFTY_options_ATM10_1m.csv` | NIFTY option OHLCV/OI (Git LFS) |
 | `historical_data/output_1m/contract_manifest 1 min.csv` | Contract key, strike, CE/PE, expiry and lot-size metadata |
 | `historical_data/output_1m/daily_atm_mapping 1 min.csv` | Date-wise ATM/strike mapping and expected contract counts |
@@ -34,9 +34,9 @@ The options CSV is large. On the first server start, ASTRA automatically builds 
 
 ## Initial analysis filters
 
-The signal filter checks NIFTY EMA 5/20 direction, a basis-adjusted futures VWAP proxy, a close outside the previous 20-candle high/low, 1-minute and completed 5-minute RSI, selected-option EMA and a cross up through option RSI 30 from below, relative volume and positive OI change. A same-strike, same-expiry opposite-side option RSI at/above 60 vetoes the setup. Missing paired-option RSI data blocks the entry rather than assuming the check passed. A sideways/weak-trend regime blocks entries.
+**The built-in strategy is RSI-only.** For a CE or PE option, the previous option RSI(14) must be <=30, the current confirmed option RSI must be >30, and the current option candle must be green (close > open). The same-strike, same-expiry opposite option RSI must be available and <=60; exactly 60 is allowed, while >60 blocks the entry. Missing or stale opposite-side RSI blocks the entry. NIFTY spot candles and their RSI are displayed as context only and never gate option entries.
 
-The NIFTY spot index CSV reports zero volume in the inspected sample, so its own volume-weighted VWAP is unavailable. The current implementation derives a **spot-equivalent VWAP proxy** by adjusting nearest-expiry futures session VWAP by the same-timestamp spot/futures basis. Futures are used only as an analytical input, never as a tradable ASTRA instrument. This proxy must be independently validated before relying on it in strategy research.
+NIFTY spot and option prices are shown as historical chart context. EMA, VWAP, MACD, Bollinger Bands, ADX, NIFTY trend, breakout, volume and OI are not entry or exit conditions. Candle-derived volume and OI may still be shown in the historical option-chain view as descriptive market data only.
 
 The supplied candle files do not contain historical bid/ask, IV or option Greeks. The automatic backtest uses paired CE/PE OI, volume and premium RSI from actual minute candles and records the opposing-side RSI veto as an explicit rejection scenario. These fields are labelled unavailable and are not fabricated. Build the date-partitioned local cache with `python scripts/build_option_index.py` before using contract selection, option charts or backtests. The app intentionally refuses repeated scans against the unindexed 586 MB CSV. The cache is generated locally and must not be committed.
 
@@ -48,7 +48,7 @@ Minute OHLC cannot reveal intrabar event ordering; if the active stop is touched
 
 ## Automatic strike scan and rejection journal
 
-`GET /api/backtest/auto-range` scans every strike listed in the selected day's ATM mapping, restricted to contracts with actual candle rows and the exact mapped expiry. It can scan CE, PE or both sides. The app checks the opposite option at the same strike and expiry. By default, the option premium must be at least ₹130 at the next-candle entry open; this is a premium-price filter, not a NIFTY strike-price filter. At most one trade per trading day is selected: nearest to ATM, then highest relative volume, then highest OI. Rejected setups are reported with the date, timestamp, side, strike, selected and opposite RSI, premium and rejection reason where those values are available. The automatic scan does not fabricate strikes or missing candles.
+`GET /api/backtest/auto-range` scans every mapped strike that has actual candle rows and the exact mapped expiry. It can scan CE, PE or both sides. Entries are determined only by option RSI-30 reclaim, a green option candle, and same-strike/same-expiry opposite RSI <=60. At most one trade per day is selected from RSI-valid candidates by nearest distance to daily ATM; this is a portfolio selection rule, not an indicator filter. Missing paired RSI, opposite RSI >60, red/dōji RSI-30 reclaim candles and missing contracts are recorded as rejection scenarios.
 
 The dashboard period presets use available trading sessions: 1, 2, 3, 5 sessions (one trading week) or 21 sessions (approximately one trading month), anchored on the selected end date. Both fixed ATM-offset backtesting and automatic all-mapped-strike backtesting use this date window.
 
@@ -62,8 +62,8 @@ The dashboard period presets use available trading sessions: 1, 2, 3, 5 sessions
 - `GET /api/candles/option?trade_date=YYYY-MM-DD&instrument_key=...`
 - `GET /api/analyze?trade_date=YYYY-MM-DD&instrument_key=...&side=CE|PE`
 - `GET /api/backtest/contract?trade_date=...&instrument_key=...&side=CE|PE`
-- `GET /api/backtest/range?start_date=...&end_date=...&option_type=CE|PE&strike_offset=0&min_option_premium=130&breakeven_rsi=50&exit_rsi=60`
-- `GET /api/backtest/auto-range?start_date=...&end_date=...&option_type=BOTH&min_option_premium=130`
+- `GET /api/backtest/range?start_date=...&end_date=...&option_type=CE|PE&strike_offset=0&breakeven_rsi=50&exit_rsi=60`
+- `GET /api/backtest/auto-range?start_date=...&end_date=...&option_type=BOTH`
 - `GET /api/chain/snapshot?trade_date=...&timestamp=...`
 - `GET /api/research/walk-forward?start_date=...&end_date=...&option_type=CE|PE&train_months=3&test_months=1`
 - TradingView scripts: `pine/ASTRA_NIFTY_Option_Tester_v6.pine` (1m) and `pine/ASTRA_NIFTY_Option_Tester_5m_v6.pine` (5m)
@@ -75,7 +75,7 @@ The dashboard period presets use available trading sessions: 1, 2, 3, 5 sessions
 
 ## TradingView Pine Script tester
 
-`pine/ASTRA_NIFTY_Option_Tester_v6.pine` is a TradingView Pine v6 strategy for a one-minute NIFTY CE or PE option chart; `pine/ASTRA_NIFTY_Option_Tester_5m_v6.pine` is a separate version for a five-minute option chart. It checks NIFTY 1-minute direction plus the prior completed 5-minute context, option premium EMA/RSI and relative volume, breakout confirmation, sideways filtering, the RSI-50 cost-to-cost stop and RSI-60 full-position exit. Add the appropriate version through TradingView Pine Editor and apply it to the corresponding one-minute or five-minute option chart; select CE or PE to match that chart. Both Pine testers use RSI-30 reclaim entry, an initial protective stop that moves to entry when option RSI reaches 50, and a full-position exit when option RSI reaches 60. There are no price targets, partial exits or target-based trails. They allow a manual input for the opposite same-strike option symbol; select the correct opposite CE/PE contract in the strategy settings for the paired RSI veto. Pine cannot scan the Python app's full multi-strike Upstox dataset, so automatic mapped-strike scans and complete rejection journals are available in the Python dashboard. Use the ASTRA Python dataset engine for the candle-derived OI/volume chain research.
+`pine/ASTRA_NIFTY_Option_Tester_v6.pine` and `pine/ASTRA_NIFTY_Option_Tester_5m_v6.pine` are RSI-only TradingView Pine v6 strategies for one-minute and five-minute option charts. Both use RSI(14) upward cross from <=30 to >30 on a green selected-option candle, with the exact paired opposite option RSI available and <=60. Entries are at the confirmed signal candle close. The initial protective stop is 20% below entry by default; when option RSI reaches 50, the full-position stop moves to entry; when option RSI crosses 60, the full position exits. There are no EMA, VWAP, ADX, breakout, volume or OI entry filters and no partial price targets. Configure the actual same-strike, same-expiry opposite option symbol in the Pine input.
 
 ## Historical option-chain snapshot
 

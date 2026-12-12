@@ -5,7 +5,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from .indicators import add_option_indicators, add_spot_indicators, resample_spot_5m
+from .indicators import rsi
 
 
 def build_signal_frame(
@@ -14,51 +14,66 @@ def build_signal_frame(
     side: str,
     *,
     opposite_option: pd.DataFrame | None = None,
-    min_option_premium: float = 130.0,
     opposite_rsi_block: float = 60.0,
+    trade_date: str | None = None,
 ) -> pd.DataFrame:
-    """Build no-lookahead entry candidates plus explicit rejection diagnostics."""
+    """Pure RSI-only option-buy signals. Spot candles are accepted for API compatibility only."""
     if side not in ("CE", "PE"):
         raise ValueError("side must be CE or PE")
-    if min_option_premium < 0 or opposite_rsi_block <= 0:
-        raise ValueError("Premium floor and opposing RSI threshold must be non-negative/positive")
-    if spot.empty or option.empty:
+    if opposite_rsi_block < 0:
+        raise ValueError("Opposite-side RSI threshold cannot be negative")
+    if option.empty:
         return pd.DataFrame()
-    if spot["timestamp"].duplicated().any() or option["timestamp"].duplicated().any():
-        raise ValueError("Duplicate timestamps found; audit source duplicates before backtesting.")
+    if option["timestamp"].duplicated().any():
+        raise ValueError("Duplicate option timestamps found; audit source duplicates before backtesting.")
 
-    s, o = add_spot_indicators(spot), add_option_indicators(option)
-    s["timestamp"] = pd.to_datetime(s["timestamp"], utc=True)
-    o["timestamp"] = pd.to_datetime(o["timestamp"], utc=True)
-    five = resample_spot_5m(spot)
-    five["timestamp"] = pd.to_datetime(five["timestamp"], utc=True)
-    five["bar_complete_at"] = five["timestamp"] + pd.Timedelta(minutes=5)
-    five = five.rename(columns={"close": "spot_5m_close", "ema_5": "ema_5_5m",
-                                "ema_20": "ema_20_5m", "vwap": "vwap_5m"})
-    s["bar_complete_at"] = s["timestamp"] + pd.Timedelta(minutes=1)
-    aligned = pd.merge_asof(
-        s.sort_values("bar_complete_at"),
-        five[["bar_complete_at", "spot_5m_close", "ema_5_5m", "ema_20_5m",
-              "rsi_5m", "vwap_5m", "adx_5m"]].sort_values("bar_complete_at"),
-        on="bar_complete_at", direction="backward",
+    frame = option.copy().sort_values("timestamp").reset_index(drop=True)
+    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
+    frame = frame.dropna(subset=["timestamp"]).reset_index(drop=True)
+    for name in ("open", "high", "low", "close", "volume", "oi"):
+        if name not in frame:
+            frame[name] = np.nan
+        frame[name] = pd.to_numeric(frame[name], errors="coerce")
+
+    # Prefer a precomputed, instrument-continuous RSI supplied by the historical
+    # index/backtest runner. Otherwise calculate Wilder RSI over the supplied history.
+    rsi_column = next((name for name in ("option_rsi", "rsi_option", "rsi") if name in frame), None)
+    if rsi_column is None:
+        frame["option_rsi"] = rsi(frame["close"], 14)
+    else:
+        frame["option_rsi"] = pd.to_numeric(frame[rsi_column], errors="coerce")
+
+    frame = frame.rename(columns={
+        "open": "option_open",
+        "high": "option_high",
+        "low": "option_low",
+        "close": "option_close",
+        "volume": "option_volume",
+        "oi": "option_oi",
+    })
+    frame["previous_option_rsi"] = frame["option_rsi"].shift(1)
+    frame["option_rsi_30_reclaim"] = (
+        (frame["previous_option_rsi"] <= 30.0) & (frame["option_rsi"] > 30.0)
     )
-    o = o.rename(columns={"open": "option_open", "high": "option_high", "low": "option_low",
-                          "close": "option_close", "volume": "option_volume", "oi": "option_oi",
-                          "ema_9": "option_ema_9", "rsi_option": "option_rsi"})
-    frame = aligned.merge(
-        o[["timestamp", "option_open", "option_high", "option_low", "option_close",
-           "option_volume", "option_oi", "option_ema_9", "option_rsi", "relative_volume", "oi_change", "premium_change"]],
-        on="timestamp", how="inner",
-    ).sort_values("timestamp").reset_index(drop=True)
+    frame["green_candle"] = frame["option_close"] > frame["option_open"]
+    frame["candidate_signal"] = (frame["option_rsi_30_reclaim"] & frame["green_candle"]).fillna(False)
 
     if opposite_option is not None and not opposite_option.empty:
-        opp = add_option_indicators(opposite_option)
-        opp["timestamp"] = pd.to_datetime(opp["timestamp"], utc=True, errors="coerce")
-        opp = opp.dropna(subset=["timestamp"]).sort_values("timestamp")
-        opp = opp[["timestamp", "rsi_option"]].rename(columns={"rsi_option": "opposite_option_rsi"})
+        opposite = opposite_option.copy().sort_values("timestamp")
+        if opposite["timestamp"].duplicated().any():
+            raise ValueError("Duplicate opposite-option timestamps found; audit source duplicates before backtesting.")
+        opposite["timestamp"] = pd.to_datetime(opposite["timestamp"], utc=True, errors="coerce")
+        opposite = opposite.dropna(subset=["timestamp"]).copy()
+        opposite_close = pd.to_numeric(opposite["close"], errors="coerce")
+        opposite_rsi_column = next((name for name in ("option_rsi", "rsi_option", "rsi") if name in opposite), None)
+        opposite["opposite_option_rsi"] = (
+            pd.to_numeric(opposite[opposite_rsi_column], errors="coerce")
+            if opposite_rsi_column else rsi(opposite_close, 14)
+        )
+        opposite = opposite[["timestamp", "opposite_option_rsi"]].sort_values("timestamp")
         frame = pd.merge_asof(
             frame.sort_values("timestamp"),
-            opp,
+            opposite,
             on="timestamp",
             direction="backward",
             tolerance=pd.Timedelta(seconds=60),
@@ -66,64 +81,29 @@ def build_signal_frame(
     else:
         frame["opposite_option_rsi"] = np.nan
 
-    if frame.empty:
-        return frame
-
-    adx5 = pd.to_numeric(frame["adx_5m"], errors="coerce").fillna(
-        pd.to_numeric(frame["adx_1m"], errors="coerce")).fillna(0)
-    spread = (frame["ema_5"] - frame["ema_20"]).abs() / frame["close"].abs().clip(lower=1) * 100
-    atr_base = pd.to_numeric(frame["atr_1m"], errors="coerce").rolling(30, min_periods=15).median().shift(1)
-    atr_ratio = pd.to_numeric(frame["atr_1m"], errors="coerce") / atr_base.replace(0, np.nan)
-    bull1 = (frame["ema_5"] > frame["ema_20"]) & (frame["close"] > frame["vwap"])
-    bear1 = (frame["ema_5"] < frame["ema_20"]) & (frame["close"] < frame["vwap"])
-    bull5 = (frame["ema_5_5m"] > frame["ema_20_5m"]) & (frame["spot_5m_close"] > frame["vwap_5m"])
-    bear5 = (frame["ema_5_5m"] < frame["ema_20_5m"]) & (frame["spot_5m_close"] < frame["vwap_5m"])
-    bullish, bearish = bull1 & bull5, bear1 & bear5
-    vol_expansion = atr_ratio >= 1.50
-    sideways = (adx5 < 18) | (spread < 0.025)
-    regime = np.select([vol_expansion, sideways, bullish, bearish],
-                       ["VOLATILITY_EXPANSION", "SIDEWAYS", "BULLISH", "BEARISH"], default="TRANSITION")
-    prior_high = pd.to_numeric(frame["high"], errors="coerce").rolling(20, min_periods=20).max().shift(1)
-    prior_low = pd.to_numeric(frame["low"], errors="coerce").rolling(20, min_periods=20).min().shift(1)
-    if side == "CE":
-        trend, breakout = bullish, frame["close"] > prior_high
-        rsi_ok = (frame["rsi_1m"] >= 55) & (frame["rsi_5m"] >= 52)
-        frame["breakout_level"] = prior_high
-    else:
-        trend, breakout = bearish, frame["close"] < prior_low
-        rsi_ok = (frame["rsi_1m"] <= 45) & (frame["rsi_5m"] <= 48)
-        frame["breakout_level"] = prior_low
-
-    # Entry uses a selected-option RSI reclaim above 30. RSI 50 and 60 are
-    # post-entry management levels, not entry confirmation thresholds.
-    selected_rsi = pd.to_numeric(frame["option_rsi"], errors="coerce")
-    frame["option_rsi_30_reclaim"] = (selected_rsi.shift(1) < 30) & (selected_rsi >= 30)
-    premium_momentum = (frame["option_close"] > frame["option_ema_9"]) & frame["option_rsi_30_reclaim"]
-    volume_ok = frame["relative_volume"] >= 1.10
-    oi_ok = (frame["oi_change"] > 0) & (frame["premium_change"] > 0) & (frame["option_oi"] > 0)
-    regime_ok = pd.Series(np.isin(regime, ["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"]), index=frame.index)
-    regime_ok &= trend
-    frame["regime"] = regime
-    frame["adx_5m_effective"] = adx5
-    frame["ema_spread_pct"] = spread
-    frame["atr_expansion_ratio"] = atr_ratio
-    frame["opposite_rsi_veto"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce") >= opposite_rsi_block
-    frame["opposite_rsi_available"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce").notna()
-    frame["option_rsi_30_touch"] = selected_rsi <= 30
-    frame["rsi_30_reclaim_blocked"] = (
-        (frame["option_rsi_30_reclaim"] | frame["option_rsi_30_touch"])
-        & frame["opposite_rsi_veto"]
+    frame["opposite_rsi_available"] = frame["opposite_option_rsi"].notna()
+    # Exactly 60 is allowed; only values strictly greater than 60 veto an entry.
+    frame["opposite_rsi_veto"] = frame["opposite_option_rsi"] > opposite_rsi_block
+    frame["opposite_rsi_missing_signal"] = (
+        frame["candidate_signal"] & ~frame["opposite_rsi_available"]
     )
-    frame["minimum_premium_ok"] = pd.to_numeric(frame["option_close"], errors="coerce") >= min_option_premium
-    frame["candidate_signal"] = (regime_ok & trend & breakout & rsi_ok & premium_momentum & volume_ok & oi_ok).fillna(False)
-    frame["opposite_rsi_missing_signal"] = frame["candidate_signal"] & ~frame["opposite_rsi_available"]
-    frame["premium_rejected_signal"] = frame["candidate_signal"] & ~frame["minimum_premium_ok"]
-    frame["opposite_rsi_rejected_signal"] = frame["candidate_signal"] & frame["opposite_rsi_veto"]
-    # Premium is finally checked against the next candle's entry OPEN in simulate_trade.
+    frame["rsi_30_reclaim_blocked"] = (
+        frame["candidate_signal"] & frame["opposite_rsi_veto"]
+    )
+    frame["opposite_rsi_rejected_signal"] = (
+        frame["candidate_signal"] & frame["opposite_rsi_veto"]
+    )
     frame["buy_signal"] = (
-        frame["candidate_signal"] & frame["opposite_rsi_available"] & ~frame["opposite_rsi_veto"]
+        frame["candidate_signal"]
+        & frame["opposite_rsi_available"]
+        & (frame["opposite_option_rsi"] <= opposite_rsi_block)
     ).fillna(False)
+
+    frame["regime"] = "RSI_ONLY"
     frame["side"] = side
+    if trade_date is not None:
+        session_date = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+        frame = frame.loc[session_date == trade_date].reset_index(drop=True)
     return frame
 
 
@@ -134,11 +114,10 @@ def collect_rejected_scenarios(
     side: str,
     strike: float,
     expiry: str,
-    min_option_premium: float,
     opposite_rsi_block: float = 60.0,
     max_samples: int = 50,
 ) -> list[dict]:
-    """Explain why a selected-contract setup was rejected, including next-open premium gaps."""
+    """Explain RSI-only entry rejections. Premium/volume/OI/EMA/VWAP are not signal filters."""
     if scan.empty:
         return []
     rejected: list[dict] = []
@@ -163,51 +142,37 @@ def collect_rejected_scenarios(
 
     for _, row in selected_rows("rsi_30_reclaim_blocked").head(max_samples).iterrows():
         add(
-            row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-            f"{side} option RSI touched/reclaimed 30 while the opposite-side RSI was at/above {opposite_rsi_block}.",
-            selected_option_rsi=float(row["option_rsi"]),
-            opposite_option_rsi=float(row["opposite_option_rsi"]),
+            row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_ABOVE_60",
+            f"{side} option RSI crossed above 30 on a green candle, but the paired opposite-side RSI was above {opposite_rsi_block}.",
+            selected_option_rsi=_json_value(row.get("option_rsi")),
+            opposite_option_rsi=_json_value(row.get("opposite_option_rsi")),
         )
 
     missing = selected_rows("opposite_rsi_missing_signal")
     for _, row in missing.head(max_samples - len(rejected)).iterrows():
         add(
             row, "OPPOSITE_SIDE_DATA_UNAVAILABLE",
-            "Same-strike, same-expiry opposite CE/PE RSI data is unavailable; entry was blocked.",
+            "Same-strike, same-expiry opposite CE/PE RSI data is missing or stale; entry was blocked.",
+            selected_option_rsi=_json_value(row.get("option_rsi")),
         )
 
-    veto = selected_rows("opposite_rsi_rejected_signal")
-    for _, row in veto.head(max_samples - len(rejected)).iterrows():
+    red = scan[
+        scan.get("option_rsi_30_reclaim", pd.Series(False, index=scan.index)).fillna(False)
+        & ~scan.get("green_candle", pd.Series(False, index=scan.index)).fillna(False)
+    ]
+    for _, row in red.head(max_samples - len(rejected)).iterrows():
         add(
-            row, "OPPOSITE_SIDE_RSI_60_VETO",
-            f"{side} candidate was rejected because the opposite-side RSI was at/above {opposite_rsi_block}.",
-            selected_option_rsi=float(row["option_rsi"]),
-            opposite_option_rsi=float(row["opposite_option_rsi"]),
+            row, "RSI_30_RECLAIM_CANDLE_NOT_GREEN",
+            "Option RSI crossed above 30, but the confirmed signal candle was not green (close <= open).",
+            selected_option_rsi=_json_value(row.get("option_rsi")),
         )
 
-    for _, row in selected_rows("premium_rejected_signal").head(max_samples - len(rejected)).iterrows():
-        add(
-            row, "SIGNAL_PREMIUM_BELOW_FLOOR",
-            f"Signal candle premium was below ₹{min_option_premium:.2f}; the next-open entry is checked separately.",
-            option_premium=float(row["option_close"]),
-            minimum_option_premium=float(min_option_premium),
-        )
-
-    candidates = selected_rows("buy_signal")
-    for idx, row in candidates.iterrows():
-        entry_idx = int(idx) + 1
-        if entry_idx >= len(scan) or len(rejected) >= max_samples:
-            continue
-        entry_open = float(scan.loc[entry_idx, "option_open"])
-        if entry_open < min_option_premium:
-            entry_row = scan.loc[entry_idx]
-            add(
-                entry_row, "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                f"Next-candle entry open ₹{entry_open:.2f} was below ₹{min_option_premium:.2f}; order rejected.",
-                option_premium=entry_open,
-                minimum_option_premium=float(min_option_premium),
-            )
     return rejected
+
+
+def _json_value(value):
+    return None if value is None or pd.isna(value) else float(value)
+
 
 
 def simulate_trade(
@@ -220,69 +185,67 @@ def simulate_trade(
     charges_per_lot_round_trip: float = 0.0,
     breakeven_rsi: float = 50.0,
     exit_rsi: float = 60.0,
-    min_entry_premium: float = 0.0,
 ) -> dict | None:
-    """One-position option-buy replay: initial stop, RSI-50 cost stop, RSI-60 exit."""
-    if frame.empty or not frame["buy_signal"].any():
+    """RSI-only position replay: signal-candle-close entry, RSI-50 cost stop, RSI-60 exit."""
+    if frame.empty or "buy_signal" not in frame or not frame["buy_signal"].any():
         return None
     if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
         raise ValueError("lots, lot_size and stop_loss_pct must be positive")
-    if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0 or min_entry_premium < 0:
-        raise ValueError("Slippage, charges and premium floor cannot be negative")
+    if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0:
+        raise ValueError("Slippage and charges cannot be negative")
     if not 0 < breakeven_rsi < exit_rsi <= 100:
         raise ValueError("RSI levels must satisfy 0 < breakeven_rsi < exit_rsi <= 100")
 
-    signal_idx = int(frame.index[frame["buy_signal"]][0])
-    entry_idx = signal_idx + 1
-    if entry_idx >= len(frame):
+    frame = frame.reset_index(drop=True)
+    signal_idx = int(frame.index[frame["buy_signal"].fillna(False)][0])
+    if signal_idx >= len(frame) - 1:
         return None
+    entry_idx = signal_idx
     entry_row = frame.loc[entry_idx]
-    open_field = "option_open" if "option_open" in frame.columns else "option_close"
-    entry = float(entry_row[open_field]) + slippage_points_per_side
-    if not np.isfinite(entry) or entry <= 0 or entry < min_entry_premium:
+    entry = float(entry_row["option_close"]) + slippage_points_per_side
+    if not np.isfinite(entry) or entry <= 0:
         return None
 
-    stop = entry * (1 - stop_loss_pct / 100)
+    stop = entry * (1.0 - stop_loss_pct / 100.0)
     remaining = lots
     fills = []
-    breakeven_triggered = False
-    breakeven_time = None
+    entry_rsi = pd.to_numeric(pd.Series([entry_row.get("option_rsi")]), errors="coerce").iloc[0]
+    breakeven_triggered = pd.notna(entry_rsi) and float(entry_rsi) >= breakeven_rsi
+    breakeven_time = str(entry_row["timestamp"]) if breakeven_triggered else None
+    if breakeven_triggered:
+        stop = entry
+
     exit_idx = len(frame) - 1
     final_reason = "SESSION_END"
 
-    for idx in range(entry_idx, len(frame)):
+    # Entry is at the signal candle close, so protective stops and RSI exits
+    # start being evaluated from the following completed candle.
+    for idx in range(entry_idx + 1, len(frame)):
         row = frame.loc[idx]
         low = float(row["option_low"])
         close = float(row["option_close"])
+        current_rsi = pd.to_numeric(pd.Series([row.get("option_rsi")]), errors="coerce").iloc[0]
+        previous_rsi = pd.to_numeric(pd.Series([frame.loc[idx - 1].get("option_rsi")]), errors="coerce").iloc[0]
 
-        # A stop established before this candle is checked first. A stop moved
-        # to entry after an RSI-50 close is active from the following candle.
-        if remaining and low <= stop:
+        if remaining and np.isfinite(low) and low <= stop:
             fill = stop - slippage_points_per_side
-            reason = "BREAKEVEN_STOP" if breakeven_triggered and stop >= entry else "STOP_LOSS"
-            fills.append({
-                "timestamp": str(row["timestamp"]), "price": fill,
-                "lots": remaining, "reason": reason,
-            })
+            reason = "BREAKEVEN_STOP" if breakeven_triggered else "STOP_LOSS"
+            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": reason})
             remaining = 0
             exit_idx = idx
             final_reason = reason
             break
 
-        option_rsi = pd.to_numeric(pd.Series([row.get("option_rsi")]), errors="coerce").iloc[0]
-        if remaining and pd.notna(option_rsi) and float(option_rsi) >= exit_rsi:
+        if remaining and pd.notna(previous_rsi) and pd.notna(current_rsi) and previous_rsi < exit_rsi <= current_rsi:
             fill = close - slippage_points_per_side
-            fills.append({
-                "timestamp": str(row["timestamp"]), "price": fill,
-                "lots": remaining, "reason": f"RSI_{int(exit_rsi)}_EXIT",
-            })
+            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
+                          "reason": f"RSI_{int(exit_rsi)}_EXIT"})
             remaining = 0
             exit_idx = idx
             final_reason = f"RSI_{int(exit_rsi)}_EXIT"
             break
 
-        # Reaching/touching RSI 50 moves the stop for the full quantity to entry.
-        if remaining and not breakeven_triggered and pd.notna(option_rsi) and float(option_rsi) >= breakeven_rsi:
+        if remaining and not breakeven_triggered and pd.notna(current_rsi) and float(current_rsi) >= breakeven_rsi:
             stop = max(stop, entry)
             breakeven_triggered = True
             breakeven_time = str(row["timestamp"])
@@ -290,24 +253,27 @@ def simulate_trade(
     if remaining:
         row = frame.loc[exit_idx]
         fill = float(row["option_close"]) - slippage_points_per_side
-        fills.append({
-            "timestamp": str(row["timestamp"]), "price": fill,
-            "lots": remaining, "reason": "SESSION_END",
-        })
+        fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": "SESSION_END"})
 
-    held = frame.loc[entry_idx:exit_idx]
-    mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry)
-    mae = max(0.0, float(entry - pd.to_numeric(held["option_low"], errors="coerce").min()))
+    held = frame.loc[entry_idx + 1:exit_idx] if exit_idx > entry_idx else frame.iloc[0:0]
+    mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry) if not held.empty else 0.0
+    mae = max(0.0, float(entry - pd.to_numeric(held["option_low"], errors="coerce").min())) if not held.empty else 0.0
     points_lots = sum((float(fill["price"]) - entry) * int(fill["lots"]) for fill in fills)
     gross = points_lots * lot_size
     charges = lots * charges_per_lot_round_trip
+    opposite_rsi = pd.to_numeric(pd.Series([entry_row.get("opposite_option_rsi")]), errors="coerce").iloc[0]
+    signal_time = pd.to_datetime(entry_row["timestamp"], utc=True, errors="coerce")
+    signal_time = signal_time.isoformat() if pd.notna(signal_time) else str(entry_row["timestamp"])
     return {
         "side": str(entry_row.get("side", "UNKNOWN")),
-        "signal_bar_time": str(frame.loc[signal_idx, "timestamp"]),
-        "signal_time": (pd.to_datetime(frame.loc[signal_idx, "timestamp"], utc=True) + pd.Timedelta(minutes=1)).isoformat(),
+        "signal_bar_time": str(entry_row["timestamp"]),
+        "signal_time": signal_time,
         "entry_time": str(entry_row["timestamp"]),
         "entry_price": round(entry, 4),
+        "entry_option_rsi": round(float(entry_rsi), 4) if pd.notna(entry_rsi) else None,
+        "entry_opposite_rsi": round(float(opposite_rsi), 4) if pd.notna(opposite_rsi) else None,
         "exit_time": str(frame.loc[exit_idx, "timestamp"]),
+        "exit_price": round(sum(float(x["price"]) * int(x["lots"]) for x in fills) / max(1, sum(int(x["lots"]) for x in fills)), 4),
         "exit_reason": final_reason,
         "exit_fills": fills,
         "lots": lots,
@@ -316,28 +282,36 @@ def simulate_trade(
         "stop_loss_pct": stop_loss_pct,
         "breakeven_rsi": breakeven_rsi,
         "exit_rsi": exit_rsi,
-        "breakeven_triggered": breakeven_triggered,
+        "breakeven_triggered": bool(breakeven_triggered),
         "breakeven_time": breakeven_time,
         "mfe_points": round(mfe, 4),
         "mae_points": round(mae, 4),
-        "mfe_pct": round(mfe / entry * 100, 4),
-        "mae_pct": round(mae / entry * 100, 4),
+        "mfe_pct": round(mfe / entry * 100, 4) if entry else 0.0,
+        "mae_pct": round(mae / entry * 100, 4) if entry else 0.0,
         "gross_pnl": round(gross, 2),
         "charges": round(charges, 2),
         "net_pnl": round(gross - charges, 2),
         "closed_lots": lots,
     }
 
+
 def _iso_date(value) -> str | None:
     parsed = pd.to_datetime(value, errors="coerce")
     return None if pd.isna(parsed) else parsed.date().isoformat()
+
+
+def _contract_history(catalog, trade_date: str, instrument_key: str) -> pd.DataFrame:
+    """Use continuous per-instrument history when available; keep fixture adapters compatible."""
+    loader = getattr(catalog, "option_candles_history", None)
+    if callable(loader):
+        return pd.DataFrame(loader(trade_date, instrument_key))
+    return pd.DataFrame(catalog.option_candles(trade_date, instrument_key))
 
 
 def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option_type: str,
                             strike_offset: int = 0, lots: int = 2, stop_loss_pct: float = 20.0,
                             slippage_points_per_side: float = 0.0,
                             charges_per_lot_round_trip: float = 0.0,
-                            min_option_premium: float = 130.0,
                             opposite_rsi_block: float = 60.0,
                             breakeven_rsi: float = 50.0,
                             exit_rsi: float = 60.0) -> dict:
@@ -353,7 +327,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "rsi_30_opposite_side_trap": 0,
         "opposite_side_rsi_veto": 0,
         "opposite_side_data_unavailable": 0,
-        "entry_premium_below_floor": 0,
+        "red_or_doji_rsi30_cross": 0,
         "no_complete_entry_confirmation": 0,
     }
 
@@ -376,7 +350,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
             continue
         contract = matches[0]
         spot = pd.DataFrame(catalog.spot_candles(day))
-        option = pd.DataFrame(catalog.option_candles(day, contract["instrument_key"]))
+        option = _contract_history(catalog, end_date.isoformat(), contract["instrument_key"])
         opposite_type = "PE" if option_type == "CE" else "CE"
         opposite_contracts = catalog.available_contracts(day, opposite_type)
         opposite_contract = next((
@@ -386,13 +360,13 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
             and str(item.get("option_type", opposite_type)).upper() == opposite_type
         ), None)
         opposite_option = (
-            pd.DataFrame(catalog.option_candles(day, opposite_contract["instrument_key"]))
+            _contract_history(catalog, end_date.isoformat(), opposite_contract["instrument_key"])
             if opposite_contract is not None else None
         )
         try:
             scan = build_signal_frame(
                 spot, option, option_type, opposite_option=opposite_option,
-                min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+                opposite_rsi_block=opposite_rsi_block, trade_date=day,
             )
         except ValueError as exc:
             skipped.append({"trade_date": day, "reason": str(exc), "instrument_key": contract["instrument_key"]})
@@ -418,7 +392,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                     "selected_option_rsi": float(event["option_rsi"]),
                     "opposite_option_rsi": float(event["opposite_option_rsi"]),
                     "reason_code": "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-                    "reason": f"{option_type} RSI touched/reclaimed 30 while opposite-side RSI was at/above {opposite_rsi_block}; entry rejected.",
+                    "reason": f"{option_type} RSI touched/reclaimed 30 while opposite-side RSI was above {opposite_rsi_block}; entry rejected.",
                 })
             veto_rows = scan[scan["opposite_rsi_rejected_signal"]]
             if not veto_rows.empty:
@@ -430,25 +404,21 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         trade = simulate_trade(scan, lots=lots, lot_size=lot_size, stop_loss_pct=stop_loss_pct,
                                slippage_points_per_side=slippage_points_per_side,
                                charges_per_lot_round_trip=charges_per_lot_round_trip,
-                               breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
-                               min_entry_premium=min_option_premium)
+                               breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi)
         if trade is None:
             if not scan.empty and scan["buy_signal"].any():
-                signal_idx = int(scan.index[scan["buy_signal"]][0])
-                entry_idx = signal_idx + 1
-                if entry_idx < len(scan) and float(scan.loc[entry_idx, "option_open"]) < min_option_premium:
-                    rejection_counts["entry_premium_below_floor"] += 1
-                    rejected_scenarios.append({
-                        "trade_date": day, "timestamp": str(scan.loc[entry_idx, "timestamp"]),
-                        "side": option_type, "strike": strike, "expiry": expiry,
-                        "option_premium": float(scan.loc[entry_idx, "option_open"]),
-                        "minimum_option_premium": min_option_premium,
-                        "reason_code": "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                        "reason": f"Next-candle entry open is below ₹{min_option_premium:.2f}; entry rejected.",
-                    })
+                rejected_scenarios.append({
+                    "trade_date": day, "timestamp": str(scan.iloc[-1]["timestamp"]),
+                    "side": option_type, "strike": strike, "expiry": expiry,
+                    "reason_code": "NO_POST_ENTRY_CANDLE",
+                    "reason": "Signal was on the final candle; a later candle is required to manage the position.",
+                })
             if not scan.empty and not scan["buy_signal"].any():
                 rejection_counts["no_complete_entry_confirmation"] += 1
-            skipped.append({"trade_date": day, "reason": "No complete ASTRA entry signal or entry eligibility in selected contract session.",
+            if not scan.empty:
+                red_crosses = scan["option_rsi_30_reclaim"] & ~scan["green_candle"]
+                rejection_counts["red_or_doji_rsi30_cross"] += int(red_crosses.sum())
+            skipped.append({"trade_date": day, "reason": "No RSI-30 reclaim with a green candle and valid paired opposite-side RSI in the selected contract session.",
                             "strike": strike, "expiry": expiry})
             continue
         trade.update({"trade_date": day, "instrument_key": contract["instrument_key"],
@@ -467,7 +437,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "status": "COMPLETED", "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
         "option_type": option_type, "strike_offset_from_daily_atm": strike_offset,
         "mapping_days": int(len(mapping)), "trades_count": len(trades), "skipped_days": len(skipped),
-        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else 0.0,
+        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else None,
         "gross_pnl": round(gross, 2), "net_pnl": round(net, 2),
         "profit_factor": round(gains / loss_total, 3) if loss_total else (None if not gains else "Infinity"),
         "max_drawdown": round(float(dd.min()), 2) if not dd.empty else 0.0,
@@ -476,7 +446,6 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "parameters": {"lots": lots, "stop_loss_pct": stop_loss_pct,
                        "slippage_points_per_side": slippage_points_per_side,
                        "charges_per_lot_round_trip": charges_per_lot_round_trip,
-                       "min_option_premium": min_option_premium,
                        "opposite_rsi_block": opposite_rsi_block,
                        "breakeven_rsi": breakeven_rsi, "exit_rsi": exit_rsi},
         "trades": trades, "skipped": skipped,
@@ -499,7 +468,6 @@ def run_automatic_date_range_backtest(
     option_type: str = "BOTH",
     lots: int = 2,
     stop_loss_pct: float = 20.0,
-    min_option_premium: float = 130.0,
     opposite_rsi_block: float = 60.0,
     breakeven_rsi: float = 50.0,
     exit_rsi: float = 60.0,
@@ -512,8 +480,8 @@ def run_automatic_date_range_backtest(
         raise ValueError("start_date must be on or before end_date")
     if option_type not in ("CE", "PE", "BOTH"):
         raise ValueError("option_type must be CE, PE or BOTH")
-    if min_option_premium < 0 or opposite_rsi_block <= 0:
-        raise ValueError("Invalid minimum premium or opposite-side RSI threshold")
+    if opposite_rsi_block < 0:
+        raise ValueError("Opposite-side RSI threshold cannot be negative")
 
     mapping = catalog.mapping.copy()
     mapping["trade_date"] = mapping["trade_date"].map(_iso_date)
@@ -529,13 +497,25 @@ def run_automatic_date_range_backtest(
         "opposite_side_rsi_above_60": 0,
         "opposite_side_data_unavailable": 0,
         "rsi_30_reclaim_opposite_side_trap": 0,
-        "entry_premium_below_floor": 0,
         "no_complete_entry_confirmation": 0,
         "missing_actual_contract_or_expiry": 0,
     }
     rejection_samples: list[dict] = []
     scanned_contracts = 0
     eligible_contracts = 0
+    history_loader = getattr(catalog, "option_candles_history", None)
+    continuous_history_cache: dict[str, pd.DataFrame] = {}
+
+    def continuous_history(instrument_key: str, day: str) -> pd.DataFrame:
+        if not callable(history_loader):
+            if instrument_key in grouped:
+                return grouped[instrument_key]
+            return pd.DataFrame(catalog.option_candles(day, instrument_key))
+        if instrument_key not in continuous_history_cache:
+            continuous_history_cache[instrument_key] = pd.DataFrame(
+                history_loader(end_date.isoformat(), instrument_key)
+            )
+        return continuous_history_cache[instrument_key]
 
     def add_rejection(item: dict):
         if len(rejection_samples) < max_rejection_samples:
@@ -610,22 +590,16 @@ def run_automatic_date_range_backtest(
             strike = float(contract["strike"])
             opposite_side = "PE" if side == "CE" else "CE"
             opposite_contract = by_pair.get((round(strike, 2), opposite_side))
-            if contract["instrument_key"] in grouped:
-                option = grouped[contract["instrument_key"]]
-            else:
-                option = pd.DataFrame(catalog.option_candles(day, contract["instrument_key"]))
-            opposite_option = None
-            if opposite_contract is not None:
-                if opposite_contract["instrument_key"] in grouped:
-                    opposite_option = grouped[opposite_contract["instrument_key"]]
-                else:
-                    opposite_option = pd.DataFrame(catalog.option_candles(day, opposite_contract["instrument_key"]))
+            option = continuous_history(contract["instrument_key"], day)
+            opposite_option = (
+                continuous_history(opposite_contract["instrument_key"], day)
+                if opposite_contract is not None else None
+            )
             try:
                 scan = build_signal_frame(
                     spot, option, side,
                     opposite_option=opposite_option,
-                    min_option_premium=min_option_premium,
-                    opposite_rsi_block=opposite_rsi_block,
+                    opposite_rsi_block=opposite_rsi_block, trade_date=day,
                 )
             except ValueError as exc:
                 add_rejection({"trade_date": day, "side": side, "strike": strike,
@@ -658,7 +632,7 @@ def run_automatic_date_range_backtest(
                     "opposite_side": opposite_side,
                     "opposite_option_rsi": float(event["opposite_option_rsi"]),
                     "reason_code": "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-                    "reason": f"{side} RSI reclaimed 30 while {opposite_side} RSI was at/above {opposite_rsi_block}; entry rejected.",
+                    "reason": f"{side} RSI reclaimed 30 while {opposite_side} RSI was above {opposite_rsi_block}; entry rejected.",
                 })
 
             veto_rows = scan[scan["opposite_rsi_rejected_signal"]]
@@ -672,53 +646,30 @@ def run_automatic_date_range_backtest(
                     "opposite_side": opposite_side,
                     "opposite_option_rsi": float(event["opposite_option_rsi"]),
                     "reason_code": "OPPOSITE_SIDE_RSI_60_VETO",
-                    "reason": f"{side} candidate rejected because {opposite_side} RSI was at/above {opposite_rsi_block}.",
+                    "reason": f"{side} candidate rejected because {opposite_side} RSI was above {opposite_rsi_block}.",
                 })
 
             candidate_rows = scan[scan["buy_signal"]]
             if candidate_rows.empty:
-                premium_candidates = scan[scan["premium_rejected_signal"]]
-                if not premium_candidates.empty:
-                    rejection_counts["entry_premium_below_floor"] += int(len(premium_candidates))
-                    event = premium_candidates.iloc[0]
-                    add_rejection({
-                        "trade_date": day, "timestamp": str(event["timestamp"]), "side": side,
-                        "strike": strike, "expiry": expiry,
-                        "option_premium": float(event["option_close"]),
-                        "minimum_option_premium": min_option_premium,
-                        "reason_code": "OPTION_PREMIUM_BELOW_130",
-                        "reason": f"Candidate did not meet the minimum option premium of ₹{min_option_premium:.2f}.",
-                    })
-                if not veto_rows.empty or not premium_candidates.empty or not trap_rows.empty:
-                    continue
-                rejection_counts["no_complete_entry_confirmation"] += 1
+                red_crosses = scan["option_rsi_30_reclaim"] & ~scan["green_candle"]
+                rejection_counts["no_complete_entry_confirmation"] += int(red_crosses.sum())
                 add_rejection({
                     "trade_date": day, "side": side, "strike": strike, "expiry": expiry,
-                    "reason_code": "NO_COMPLETE_ENTRY_CONFIRMATION",
-                    "reason": "No complete NIFTY trend/breakout, option RSI-30 reclaim, volume and OI confirmation.",
-                    "rsi_30_reclaim_events": int(scan["option_rsi_30_reclaim"].sum()),
-                    "trend_confirmed_bars": int((scan["regime"].isin(["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"])).sum()),
-                    "opposite_rsi_veto_bars": int(scan["opposite_rsi_veto"].sum()),
+                    "reason_code": "NO_RSI_ONLY_ENTRY_CONFIRMATION",
+                    "reason": "No green candle confirmed an upward option RSI-30 cross with valid paired opposite-side RSI.",
+                    "rsi30_crosses": int(scan["option_rsi_30_reclaim"].sum()),
+                    "green_rsi30_crosses": int((scan["option_rsi_30_reclaim"] & scan["green_candle"]).sum()),
+                    "opposite_rsi_missing": int(scan["opposite_rsi_missing_signal"].sum()),
+                    "opposite_rsi_above_60": int(scan["opposite_rsi_rejected_signal"].sum()),
                 })
                 continue
 
             eligible_contracts += 1
             signal_idx = int(candidate_rows.index[0])
-            entry_idx = signal_idx + 1
-            if entry_idx >= len(scan):
+            if signal_idx >= len(scan) - 1:
                 add_rejection({"trade_date": day, "side": side, "strike": strike, "expiry": expiry,
-                               "reason_code": "NO_NEXT_CANDLE_FOR_ENTRY",
-                               "reason": "Signal occurred on the final option candle; next-open fill unavailable."})
-                continue
-            expected_entry = float(scan.loc[entry_idx, "option_open"])
-            if expected_entry < min_option_premium:
-                rejection_counts["entry_premium_below_floor"] += 1
-                add_rejection({
-                    "trade_date": day, "timestamp": str(scan.loc[entry_idx, "timestamp"]), "side": side,
-                    "strike": strike, "expiry": expiry, "option_premium": expected_entry,
-                    "minimum_option_premium": min_option_premium, "reason_code": "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                    "reason": f"Next-candle entry open ₹{expected_entry:.2f} is below ₹{min_option_premium:.2f}; order rejected.",
-                })
+                               "reason_code": "NO_POST_ENTRY_CANDLE",
+                               "reason": "Signal is on the final candle; no later candle exists to manage the position."})
                 continue
 
             trade = simulate_trade(
@@ -727,35 +678,27 @@ def run_automatic_date_range_backtest(
                 slippage_points_per_side=slippage_points_per_side,
                 charges_per_lot_round_trip=charges_per_lot_round_trip,
                 breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
-                min_entry_premium=min_option_premium,
             )
             if trade is None:
                 continue
-            relvol = float(scan.loc[signal_idx, "relative_volume"]) if pd.notna(scan.loc[signal_idx, "relative_volume"]) else 0.0
-            oi = float(scan.loc[signal_idx, "option_oi"]) if pd.notna(scan.loc[signal_idx, "option_oi"]) else 0.0
             trade.update({
                 "trade_date": day, "instrument_key": contract["instrument_key"],
                 "trading_symbol": contract["trading_symbol"], "strike": strike, "expiry": expiry,
                 "distance_from_atm": abs(strike - float(atm)),
-                "entry_relative_volume": relvol, "entry_oi": oi,
             })
             candidate_trades.append(trade)
 
-        # One trade per day: prefer strikes closest to ATM, then relative volume and OI.
-        candidate_trades.sort(key=lambda item: (
-            item["distance_from_atm"], -item["entry_relative_volume"], -item["entry_oi"]
-        ))
+        # One trade per day: choose the qualifying contract nearest to daily ATM.
+        candidate_trades.sort(key=lambda item: item["distance_from_atm"])
         if candidate_trades:
             chosen = candidate_trades[0]
             chosen.pop("distance_from_atm", None)
-            chosen.pop("entry_relative_volume", None)
-            chosen.pop("entry_oi", None)
             trades.append(chosen)
             for rejected in candidate_trades[1:]:
                 add_rejection({
                     "trade_date": day, "side": rejected["side"], "strike": rejected["strike"],
                     "expiry": rejected["expiry"], "reason_code": "ANOTHER_STRIKE_RANKED_HIGHER",
-                    "reason": "Another eligible strike ranked higher under the nearest-ATM, relative-volume and OI selection rule.",
+                    "reason": "Another eligible strike was closer to daily ATM; no relative-volume or OI ranking is applied.",
                 })
 
     net = sum(item["net_pnl"] for item in trades)
@@ -769,13 +712,12 @@ def run_automatic_date_range_backtest(
     return {
         "status": "COMPLETED", "mode": "AUTOMATIC_MAPPED_STRIKE_SCAN",
         "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
-        "option_type": option_type, "min_option_premium": min_option_premium,
-        "opposite_rsi_block": opposite_rsi_block,
+        "option_type": option_type, "opposite_rsi_block": opposite_rsi_block,
         "breakeven_rsi": breakeven_rsi, "exit_rsi": exit_rsi,
         "mapping_days": int(len(mapping)), "scanned_contracts": scanned_contracts,
         "eligible_contracts": eligible_contracts, "trades_count": len(trades),
         "skipped_days": len(skipped),
-        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else 0.0,
+        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else None,
         "gross_pnl": round(gross, 2), "net_pnl": round(net, 2),
         "profit_factor": round(positive / negative, 3) if negative else (None if not positive else "Infinity"),
         "max_drawdown": round(float(drawdown.min()), 2) if not drawdown.empty else 0.0,
@@ -789,10 +731,10 @@ def run_automatic_date_range_backtest(
             "slippage_points_per_side": slippage_points_per_side,
             "charges_per_lot_round_trip": charges_per_lot_round_trip,
         },
-        "selection_rule": "Only mapped strikes with actual candles and exact daily expiry are scanned. At most one trade per day is selected: nearest to daily ATM, then highest relative volume, then highest OI.",
+        "selection_rule": "Only the requested mapped strike with actual candles and exact daily expiry is scanned. No EMA, VWAP, NIFTY trend, breakout, ADX, volume or OI filter is used.",
         "limitations": [
-            "The ₹130 threshold is applied to the selected option premium at the next-candle entry open; it is not the underlying NIFTY strike price.",
-            "A PE RSI-30 reclaim is rejected when the same-strike CE RSI is at/above 60; the symmetric CE/PE veto is also applied.",
+            "Entry is filled at the confirmed signal candle close, matching the built-in historical backtest specification."
+            "A PE RSI-30 reclaim is rejected when same-strike/same-expiry CE RSI is above 60; exactly 60 is allowed; the symmetric CE/PE rule is also applied.",
             "Historical bid/ask, IV and Greeks are unavailable in the supplied candle files.",
             "One-minute OHLC cannot identify intrabar event order; an existing protective stop is checked before the RSI-60 close exit.",
             "Only one selected trade per trading day is included in P&L; every collected rejection is separately journaled.",

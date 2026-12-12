@@ -79,7 +79,6 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="field"><label for="strikeOffset">Strike offset from daily ATM (steps)</label><input id="strikeOffset" type="number" min="-10" max="10" value="0"></div>
 <div class="field"><label for="lots">Lots</label><input id="lots" type="number" min="1" max="10" value="2"></div>
 <div class="field"><label for="stopPct">Initial stop loss (%)</label><input id="stopPct" type="number" min="1" max="80" value="20"></div>
-<div class="field"><label for="minOptionPremium">Minimum option premium (₹)</label><input id="minOptionPremium" type="number" min="0" value="130"></div>
 <div class="field"><label for="rsiBreakeven">Move stop to cost at option RSI</label><input id="rsiBreakeven" type="number" min="1" max="99" value="50"></div>
 <div class="field"><label for="rsiExit">Exit remaining trade at option RSI</label><input id="rsiExit" type="number" min="1" max="100" value="60"></div>
 <div class="field"><button id="rangeRun">RUN DATE-RANGE PAPER BACKTEST</button></div>
@@ -265,7 +264,6 @@ function renderRangeDashboard(r){
 }
 function renderAutoDashboard(r){
  const trades=r.trades||[];
- const params=Object.assign({},r.parameters||{},{min_option_premium:r.min_option_premium,opposite_rsi_block:r.opposite_rsi_block,breakeven_rsi:r.breakeven_rsi,exit_rsi:r.exit_rsi});
  return '<div class="result-view">'+resultHeading("Automatic mapped-strike scan",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
   renderKpis([
    {label:"Net P&L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
@@ -443,14 +441,13 @@ async function loadCharts(requestId=++selectionRequestSequence){
 async function analyze(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/analyze?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value),s=d.signal;
 el('regime').textContent=s.regime;el('spotPrice').textContent=s.spot_price==null?'—':s.spot_price.toFixed(2);el('optionPrice').textContent=s.option_price==null?'—':s.option_price.toFixed(2);
 el('signal').className='signal '+(s.action==='NO_TRADE'?'no':'yes');el('signal').querySelector('.state').textContent=s.action.replace('_',' ');
-el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'All filters passed.'}catch(e){error(e)}}
+el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'RSI-only entry conditions passed.'}catch(e){error(e)}}
 async function backtest(){
  try{
   const c=selected();if(!c)throw new Error('No actual contract for this date/side.');
   const params=new URLSearchParams({
    trade_date:el('date').value,instrument_key:c.instrument_key,side:el('side').value,
    lots:el('lots').value,stop_loss_pct:el('stopPct').value,
-   min_option_premium:el('minOptionPremium').value,
    breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value,
    opposite_rsi_block:'60'
   });
@@ -492,10 +489,9 @@ async function runRange(){
    start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
    option_type:el('side').value,strike_offset:el('strikeOffset').value,
    lots:el('lots').value,stop_loss_pct:el('stopPct').value,
-   min_option_premium:el('minOptionPremium').value,
    breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value
   });
-  el('rangeResult').innerHTML='<div class="result-empty">Scanning the selected daily ATM contracts and replaying eligible entries…</div>';
+  el('rangeResult').innerHTML='<div class="result-empty">Scanning the selected daily ATM contracts for RSI-only entries…</div>';
   const result=await api('/api/backtest/range?'+params.toString());
   el('rangeResult').innerHTML=renderRangeDashboard(result);
  }catch(e){el('rangeResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}
@@ -506,10 +502,9 @@ async function runAuto(){
    start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
    option_type:el('autoSide').value,lots:el('lots').value,
    stop_loss_pct:el('stopPct').value,
-   min_option_premium:el('minOptionPremium').value,breakeven_rsi:el('rsiBreakeven').value,
    exit_rsi:el('rsiExit').value,opposite_rsi_block:'60'
   });
-  el('autoResult').innerHTML='<div class="result-empty">Scanning mapped strikes, checking paired CE/PE conditions, and evaluating eligible trades…</div>';
+  el('autoResult').innerHTML='<div class="result-empty">Scanning mapped strikes for RSI-30 green-candle entries and paired opposite-side RSI confirmation…</div>';
   const result=await api('/api/backtest/auto-range?'+params.toString());
   el('autoResult').innerHTML=renderAutoDashboard(result);
  }catch(e){el('autoResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}

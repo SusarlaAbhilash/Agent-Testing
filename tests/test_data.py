@@ -85,16 +85,18 @@ def test_date_selector_uses_actual_option_rows_and_manifest(tmp_path, monkeypatc
     assert chain["stale_contracts_over_60s"] == 0
 
 
-def test_spot_candles_aligns_nearest_future_vwap_by_timestamp(tmp_path, monkeypatch):
+def test_spot_candles_return_actual_ohlcv_without_futures_indicator_data(tmp_path, monkeypatch):
     timestamp = "2026-05-04T09:15:00+05:30"
     spot = tmp_path / "spot.csv"
-    futures = tmp_path / "futures.csv"
-    write_csv(spot, [{"timestamp": timestamp, "open": 25000, "high": 25010, "low": 24990, "close": 25005, "volume": 0}])
-    write_csv(futures, [{"timestamp": timestamp, "close": 25020, "volume": 1000, "vwap_session": 25010, "expiry": "2026-05-28"}])
+    write_csv(spot, [{
+        "timestamp": timestamp, "open": 25000, "high": 25010,
+        "low": 24990, "close": 25005, "volume": 0
+    }])
     monkeypatch.setattr(config, "SPOT_FILE", spot)
-    monkeypatch.setattr(config, "FUTURES_FILE", futures)
     row = DataCatalog().spot_candles("2026-05-04")[0]
-    assert row["vwap_proxy"] == 24995
+    assert row["close"] == 25005
+    assert row["volume"] == 0
+    assert "vwap_proxy" not in row
 
 def test_chain_snapshot_filters_exact_expiry_and_uses_asof_rows(tmp_path, monkeypatch):
     d1 = "2026-05-04"

@@ -12,7 +12,7 @@ class DataUnavailable(RuntimeError):
 class DataCatalog:
     """Reads actual candles; the selector excludes manifest-only contracts with no rows."""
     def __init__(self):
-        self._spot = self._futures = self._manifest = self._mapping = self._conn = None
+        self._spot = self._manifest = self._mapping = self._conn = None
 
     @staticmethod
     def _require(path: Path, label: str) -> None:
@@ -34,22 +34,6 @@ class DataCatalog:
             frame["trade_date"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
             self._spot = frame.reset_index(drop=True)
         return self._spot
-
-    @property
-    def futures(self):
-        if self._futures is None:
-            self._require(config.FUTURES_FILE, "NIFTY futures VWAP reference data")
-            frame = pd.read_csv(config.FUTURES_FILE)
-            required = {"timestamp", "close", "volume", "vwap_session", "expiry"}
-            missing = required - set(frame.columns)
-            if missing: raise DataUnavailable(f"Futures reference CSV is missing columns: {sorted(missing)}")
-            frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
-            frame["expiry"] = pd.to_datetime(frame["expiry"], errors="coerce")
-            frame = frame.dropna(subset=["timestamp", "expiry"]).copy()
-            frame["trade_date"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
-            for col in ("close", "volume", "vwap_session"): frame[col] = pd.to_numeric(frame[col], errors="coerce")
-            self._futures = frame.sort_values(["timestamp", "expiry"]).drop_duplicates("timestamp").reset_index(drop=True)
-        return self._futures
 
     @property
     def manifest(self):
@@ -157,19 +141,10 @@ class DataCatalog:
         return output
 
     def spot_candles(self, trade_date: str):
+        """Return actual NIFTY spot OHLCV candles only; no VWAP or other indicator overlays."""
         frame = self.spot[self.spot["trade_date"] == trade_date].copy()
-        future = self.futures[self.futures["trade_date"] == trade_date][["timestamp", "close", "volume", "vwap_session"]].copy()
-        if not future.empty:
-            future = future.rename(columns={"close": "future_close", "volume": "future_volume", "vwap_session": "future_vwap"})
-            frame = frame.merge(future, on="timestamp", how="left")
-            basis = pd.to_numeric(frame["close"], errors="coerce") - pd.to_numeric(frame["future_close"], errors="coerce")
-            frame["vwap_proxy"] = pd.to_numeric(frame["future_vwap"], errors="coerce") + basis
-            frame.loc[pd.to_numeric(frame["future_volume"], errors="coerce").fillna(0) <= 0, "vwap_proxy"] = float("nan")
-            frame["vwap_proxy"] = frame["vwap_proxy"].ffill()
-        else:
-            frame["vwap_proxy"] = float("nan")
         frame["timestamp"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").astype(str)
-        out = frame[["timestamp", "open", "high", "low", "close", "volume", "vwap_proxy"]].copy()
+        out = frame[["timestamp", "open", "high", "low", "close", "volume"]].copy()
         return out.astype(object).where(pd.notna(out), None).to_dict("records")
 
     def option_candles(self, trade_date: str, instrument_key: str):
@@ -183,6 +158,30 @@ class DataCatalog:
         frame = self._db().execute(sql, [instrument_key, trade_date]).fetchdf()
         return frame.astype(object).where(pd.notna(frame), None).to_dict("records")
 
+
+    def option_candles_history(self, trade_date: str, instrument_key: str) -> pd.DataFrame:
+        """Load one contract's continuous history through the selected date for non-resetting RSI."""
+        cols = self._columns()
+        key, ts = self._ident(cols["instrument_key"]), self._ident(cols["timestamp"])
+        date_expr = self._ident(cols["trade_date"]) if "trade_date" in cols else f"SUBSTR(CAST({ts} AS VARCHAR),1,10)"
+        selected = [f"CAST({ts} AS VARCHAR) AS timestamp"]
+        for name in ("open", "high", "low", "close", "volume", "oi"):
+            selected.append(
+                f"TRY_CAST({self._ident(cols[name])} AS DOUBLE) AS {name}"
+                if name in cols else f"NULL::DOUBLE AS {name}"
+            )
+        sql = (
+            f"SELECT {', '.join(selected)} FROM option_source "
+            f"WHERE CAST({key} AS VARCHAR)=? AND CAST({date_expr} AS VARCHAR)<=? ORDER BY {ts}"
+        )
+        return self._db().execute(sql, [instrument_key, trade_date]).fetchdf()
+
+    def spot_candles_history(self, trade_date: str) -> pd.DataFrame:
+        """Load NIFTY spot history through a selected date; RSI is calculated before chart-day filtering."""
+        frame = self.spot[self.spot["trade_date"] <= trade_date].copy()
+        frame["timestamp"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").astype(str)
+        columns = ["timestamp", "open", "high", "low", "close", "volume"]
+        return frame[columns].reset_index(drop=True)
 
     def option_day_candles(self, trade_date: str) -> pd.DataFrame:
         """Load all actual option candles for one session from Parquet or CSV."""
@@ -304,7 +303,7 @@ class DataCatalog:
         }
 
     def health(self):
-        return {"spot_file": config.SPOT_FILE.exists(), "futures_reference_file": config.FUTURES_FILE.exists(),
+        return {"spot_file": config.SPOT_FILE.exists(),
             "options_file": config.OPTIONS_FILE.exists(),
             "options_lfs_pointer": config.is_git_lfs_pointer(config.OPTIONS_FILE),
             "manifest_file": config.MANIFEST_FILE.exists(), "daily_mapping_file": config.DAILY_MAPPING_FILE.exists(),

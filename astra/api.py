@@ -8,7 +8,6 @@ from fastapi.staticfiles import StaticFiles
 from .data import DataCatalog, DataUnavailable
 from .strategy import analyze_latest
 from . import config
-from .indicators import add_option_indicators
 from .backtest import build_signal_frame, collect_rejected_scenarios, run_automatic_date_range_backtest, run_date_range_backtest, simulate_trade
 from .research import run_walk_forward
 from .manual_testing import build_manual_testing_session
@@ -32,6 +31,21 @@ def _start_missing_option_index():
 def _require_option_index():
     if not catalog.health()["options_parquet_indexed"]:
         raise HTTPException(status_code=409, detail="Historical option index is not ready. Check GET /api/index/status and retry with POST /api/index/build.")
+
+
+def _option_history(day: str, instrument_key: str) -> pd.DataFrame:
+    loader = getattr(catalog, "option_candles_history", None)
+    if callable(loader):
+        return pd.DataFrame(loader(day, instrument_key))
+    return pd.DataFrame(catalog.option_candles(day, instrument_key))
+
+
+def _spot_history(day: str) -> pd.DataFrame:
+    loader = getattr(catalog, "spot_candles_history", None)
+    if callable(loader):
+        return pd.DataFrame(loader(day))
+    return pd.DataFrame(catalog.spot_candles(day))
+
 
 @app.exception_handler(DataUnavailable)
 async def data_unavailable_handler(_, exc: DataUnavailable):
@@ -120,9 +134,9 @@ def manual_testing_session(
         raise HTTPException(status_code=422, detail="CE and PE must have the same strike.")
     if str(ce_contract["expiry"])[:10] != str(pe_contract["expiry"])[:10]:
         raise HTTPException(status_code=422, detail="CE and PE must have the same exact expiry.")
-    spot = pd.DataFrame(catalog.spot_candles(day))
-    ce = pd.DataFrame(catalog.option_candles(day, ce_instrument_key))
-    pe = pd.DataFrame(catalog.option_candles(day, pe_instrument_key))
+    spot = _spot_history(day)
+    ce = _option_history(day, ce_instrument_key)
+    pe = _option_history(day, pe_instrument_key)
     if spot.empty or ce.empty or pe.empty:
         raise HTTPException(status_code=404, detail="NIFTY, CE and PE candles must all be present for the selected date.")
     try:
@@ -168,7 +182,7 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
     if selected is None:
         raise HTTPException(status_code=404, detail="Selected instrument key does not match an actual contract of the requested option side on this date.")
     spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
-    option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
+    option = _option_history(trade_date.isoformat(), instrument_key)
     if spot.empty or option.empty:
         raise HTTPException(status_code=404, detail="Spot or option candles are unavailable for this selection.")
     chain_context = None
@@ -182,9 +196,9 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
             and str(item["expiry"])[:10] == str(selected["expiry"])[:10]
         ), None)
         if opposite_contract is not None:
-            opposite_option = pd.DataFrame(catalog.option_candles(
+            opposite_option = _option_history(
                 trade_date.isoformat(), opposite_contract["instrument_key"]
-            ))
+            )
         chain_context = catalog.option_chain_snapshot(
             trade_date.isoformat(),
             str(spot["timestamp"].iloc[-1]),
@@ -209,7 +223,6 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
         "data_capabilities": {
             "spot_1m": True,
             "option_ohlcv_oi": True,
-            "basis_adjusted_futures_vwap_proxy": True,
             "historical_bid_ask": False,
             "historical_iv": False,
             "historical_greeks": False,
@@ -223,7 +236,6 @@ def contract_backtest(
     side: Literal["CE", "PE"] = Query(...),
     lots: int = Query(2, ge=1, le=10),
     stop_loss_pct: float = Query(20, gt=0, le=80),
-    min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
     exit_rsi: float = Query(60, gt=0, le=100),
@@ -237,7 +249,7 @@ def contract_backtest(
     if not lot_size or int(lot_size) <= 0:
         raise HTTPException(status_code=422, detail="Selected contract has no valid historical lot size in the manifest.")
     spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
-    option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
+    option = _option_history(trade_date.isoformat(), instrument_key)
     opposite_side = "PE" if side == "CE" else "CE"
     opposite_contract = next((
         item for item in catalog.available_contracts(trade_date.isoformat(), opposite_side)
@@ -245,7 +257,7 @@ def contract_backtest(
         and str(item["expiry"])[:10] == str(contract["expiry"])[:10]
     ), None)
     opposite_option = (
-        pd.DataFrame(catalog.option_candles(trade_date.isoformat(), opposite_contract["instrument_key"]))
+        _option_history(trade_date.isoformat(), opposite_contract["instrument_key"])
         if opposite_contract is not None else None
     )
     if spot.empty or option.empty:
@@ -253,26 +265,25 @@ def contract_backtest(
     try:
         scan = build_signal_frame(
             spot, option, side, opposite_option=opposite_option,
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            opposite_rsi_block=opposite_rsi_block, trade_date=trade_date.isoformat(),
         )
         trade = simulate_trade(
             scan, lots=lots, lot_size=int(lot_size), stop_loss_pct=stop_loss_pct,
-            min_entry_premium=min_option_premium, breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
+            breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if trade is None:
         rejected = collect_rejected_scenarios(
             scan, side=side, strike=float(contract["strike"]), expiry=str(contract["expiry"]),
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
-            max_samples=50,
+            opposite_rsi_block=opposite_rsi_block, max_samples=50,
         )
         return {
             "status": "NO_TRADE", "trade_date": trade_date.isoformat(), "instrument_key": instrument_key,
             "trading_symbol": contract["trading_symbol"], "strike": contract["strike"], "expiry": contract["expiry"],
             "signal_bars": int(scan["buy_signal"].sum()) if not scan.empty else 0,
             "rejected_scenarios": rejected,
-            "reason": "No eligible next-open entry after RSI-30 reclaim, opposite-side RSI and premium-floor checks.",
+            "reason": "No RSI-only entry: the option must cross upward through 30 on a green candle, with same-strike/same-expiry opposite RSI available and <=60.",
         }
     trade.update({
         "trade_date": trade_date.isoformat(), "instrument_key": instrument_key,
@@ -290,7 +301,6 @@ def range_backtest(
     stop_loss_pct: float = Query(20, gt=0, le=80),
     slippage_points_per_side: float = Query(0, ge=0, le=100),
     charges_per_lot_round_trip: float = Query(0, ge=0, le=100000),
-    min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
     exit_rsi: float = Query(60, gt=0, le=100),
@@ -302,7 +312,7 @@ def range_backtest(
             strike_offset=strike_offset, lots=lots, stop_loss_pct=stop_loss_pct,
             slippage_points_per_side=slippage_points_per_side,
             charges_per_lot_round_trip=charges_per_lot_round_trip,
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            opposite_rsi_block=opposite_rsi_block,
             breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
         )
     except ValueError as exc:
@@ -316,7 +326,6 @@ def automatic_range_backtest(
     option_type: Literal["CE", "PE", "BOTH"] = Query("BOTH"),
     lots: int = Query(2, ge=1, le=10),
     stop_loss_pct: float = Query(20, gt=0, le=80),
-    min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
     exit_rsi: float = Query(60, gt=0, le=100),
@@ -328,7 +337,7 @@ def automatic_range_backtest(
         return run_automatic_date_range_backtest(
             catalog, start_date=start_date, end_date=end_date, option_type=option_type,
             lots=lots, stop_loss_pct=stop_loss_pct,
-            min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            opposite_rsi_block=opposite_rsi_block,
             breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
             slippage_points_per_side=slippage_points_per_side,
             charges_per_lot_round_trip=charges_per_lot_round_trip,
@@ -364,8 +373,29 @@ def walk_forward_research(
 
 @app.get("/api/capabilities")
 def capabilities():
-    return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
-        "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract and date-range paper backtests", "RSI 30 reclaim entry trigger", "RSI 50 cost-to-cost stop management", "RSI 60 full-position exit", "same-strike CE/PE opposite RSI veto", "automatic mapped-strike scanner and rejection journal", "minimum option premium filter", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
-        "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
-        "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}
+    return {
+        "implemented": [
+            "NIFTY spot 1m candlestick and RSI reference chart",
+            "NIFTY CE/PE option 1m OHLCV/OI charts",
+            "date-aware actual contract selector",
+            "RSI(14) using Wilder RMA with SMA seeding",
+            "RSI-30 upward cross entry on a green option candle",
+            "same-strike/same-expiry opposite option RSI <=60 confirmation; exactly 60 allowed",
+            "RSI-50 full-position cost-to-cost stop",
+            "RSI-60 full-position exit",
+            "initial protective stop; no partial price targets",
+            "single-contract and date-range RSI-only paper backtests",
+            "automatic mapped-strike RSI-only scan and rejection journal",
+            "historical OI/volume option-chain snapshot for display only",
+            "MFE/MAE and trade journal output",
+            "dataset integrity audit",
+        ],
+        "not_used_as_strategy_filters": [
+            "EMA", "VWAP", "MACD", "Bollinger Bands", "ADX",
+            "NIFTY trend filters", "breakout filters", "relative-volume filters", "OI filters",
+        ],
+        "not_available_in_source_data": [
+            "historical option bid/ask", "historical implied volatility", "historical Greeks"
+        ],
+        "not_enabled": ["live orders", "broker credentials", "automated execution"],
+    }
