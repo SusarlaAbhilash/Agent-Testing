@@ -6,16 +6,43 @@ def ema(series: pd.Series, period: int) -> pd.Series:
     return series.astype(float).ewm(span=period, adjust=False, min_periods=period).mean()
 
 def rsi(series: pd.Series, period: int = 14) -> pd.Series:
-    """Wilder RSI with explicit handling of flat and one-way markets."""
-    delta = series.astype(float).diff()
-    gain, loss = delta.clip(lower=0.0), -delta.clip(upper=0.0)
-    avg_gain = gain.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
-    avg_loss = loss.ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
+    """TradingView-style RSI: Wilder RMA seeded by the first period SMA.
+
+    The caller must supply continuous instrument history. Do not reset this
+    state at session/date boundaries.
+    """
+    values = pd.to_numeric(series, errors="coerce").astype(float)
+    delta = values.diff()
+    gains = delta.clip(lower=0.0)
+    losses = -delta.clip(upper=0.0)
+
+    def wilder_rma(changes: pd.Series) -> pd.Series:
+        raw = changes.to_numpy(dtype=float)
+        out = np.full(len(raw), np.nan, dtype=float)
+        valid_positions = np.flatnonzero(np.isfinite(raw))
+        if len(valid_positions) < period:
+            return pd.Series(out, index=changes.index)
+        seed_positions = valid_positions[:period]
+        last = int(seed_positions[-1])
+        previous = float(np.mean(raw[seed_positions]))
+        out[last] = previous
+        valid_set = set(int(x) for x in valid_positions[period:])
+        for index in range(last + 1, len(raw)):
+            if index not in valid_set:
+                out[index] = previous
+                continue
+            previous = ((previous * (period - 1)) + raw[index]) / period
+            out[index] = previous
+        return pd.Series(out, index=changes.index)
+
+    avg_gain = wilder_rma(gains)
+    avg_loss = wilder_rma(losses)
     rs = avg_gain / avg_loss.replace(0, np.nan)
-    result = 100 - (100 / (1 + rs))
+    result = 100.0 - (100.0 / (1.0 + rs))
     result = result.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
     result = result.mask((avg_gain == 0) & (avg_loss > 0), 0.0)
     return result.mask((avg_gain == 0) & (avg_loss == 0), 50.0)
+
 
 def session_vwap(frame: pd.DataFrame) -> pd.Series:
     typical = (frame["high"].astype(float) + frame["low"].astype(float) + frame["close"].astype(float)) / 3
