@@ -1,0 +1,66 @@
+{
+  "dataset": {
+    "start_date": "2025-11-26",
+    "end_date": "2026-11-25",
+    "mapped_trading_days": 247,
+    "source_option_candles": 4080650,
+    "source_options_file_bytes": 586218742,
+    "manifest_contracts": 3210,
+    "mapped_contract_sessions_scanned": 10374,
+    "mapped_option_candles_scanned": 3910281
+  },
+  "strategy": {
+    "name": "RSI-only NIFTY option buying",
+    "rsi_period": 14,
+    "rsi_calculation": "Wilder RMA seeded with the first 14-period simple average; RSI history continues across trading days for each instrument.",
+    "entry": "Selected CE/PE RSI previous candle <=30 and current confirmed candle >30; selected option candle green (close > open); same-strike/same-expiry opposite option RSI available and <=60. Exactly 60 is allowed.",
+    "entry_price": "Signal candle close.",
+    "excluded_filters": [
+      "EMA",
+      "VWAP",
+      "NIFTY direction",
+      "breakout",
+      "ADX",
+      "relative volume",
+      "OI",
+      "premium floor"
+    ],
+    "initial_stop": "20.0% below entry premium.",
+    "breakeven": "At option RSI >= 50.0, move the full-position stop to entry from the next candle.",
+    "exit": "Exit full position when selected option RSI crosses from below 60.0 to >= 60.0, at that candle close; check active protective stop first; session-end exit if neither occurs.",
+    "lots": 2,
+    "historical_lot_size": "Contract manifest lot size per instrument.",
+    "slippage_points_per_side": 0.0,
+    "charges_per_lot_round_trip": 0.0,
+    "overlap": "At most one position at a time per contract; different strikes can overlap."
+  },
+  "all_rsi_only_trades": {
+    "trades": 17759,
+    "wins": 4495,
+    "losses": 5483,
+    "breakeven": 7781,
+    "win_rate_pct": 25.31,
+    "gross_pnl": 3003508.62,
+    "net_pnl": 3003508.62,
+    "profit_factor": 1.33,
+    "expectancy": 169.13,
+    "max_drawdown": -439911.94,
+    "max_concurrent_positions": 28,
+    "peak_option_premium_deployed": 1247181.0
+  },
+  "scan_totals": {
+    "mapped_contract_sessions_scanned": 10374,
+    "mapped_option_candles_scanned": 3910281,
+    "rsi30_crosses": 56421,
+    "green_rsi30_crosses": 52478,
+    "eligible_entries_after_opposite_rsi": 23151,
+    "missing_opposite_rsi_at_rsi30_cross": 12,
+    "opposite_rsi_above_60_on_green_cross": 29315,
+    "executed_trades": 17759
+  },
+  "rejection_counts": {
+    "red_or_doji_rsi30_cross": 3943,
+    "missing_opposite_rsi_at_rsi30_cross": 12,
+    "opposite_rsi_above_60_on_green_cross": 29315
+  }
+}
