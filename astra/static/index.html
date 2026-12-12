@@ -45,6 +45,7 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="panel"><h2>SELECTED OPTION · 1-MINUTE PRICE</h2><div class="chartbox"><svg id="optionChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
 <div class="panel"><h2>HISTORICAL OPTION CHAIN · SELECTED EXPIRY</h2>
 <div id="chainSummary" class="muted">Choose a date and contract to load the as-of chain.</div>
+<div><strong>Selected strike · CE / PE comparison</strong><div id="pairSummary" class="muted">—</div></div>
 <div class="twocol"><div><strong>Highest CE OI strikes</strong><pre id="topCeOi" class="muted">—</pre></div>
 <div><strong>Highest PE OI strikes</strong><pre id="topPeOi" class="muted">—</pre></div></div>
 <div class="warning">OI, OI change and volume are derived from actual minute candles. This is not live bid/ask, IV or Greeks data.</div>
@@ -82,6 +83,8 @@ if(spotLast){
  el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · ΔOI CE/PE '+(z.ce_oi_change??'n/a')+'/'+(z.pe_oi_change??'n/a')+' · CE/PE long-build '+(z.ce_long_buildup_contracts??0)+'/'+(z.pe_long_buildup_contracts??0)+' · stale >60s '+chain.stale_contracts_over_60s;
  el('topCeOi').textContent=JSON.stringify(z.top_ce_oi_strikes||[],null,2);
  el('topPeOi').textContent=JSON.stringify(z.top_pe_oi_strikes||[],null,2);
+ const pair=chain.contracts.filter(x=>Math.abs(Number(x.strike)-Number(c.strike))<0.01);
+ el('pairSummary').textContent=pair.length?pair.map(x=>x.option_type+' · LTP '+(x.close??'n/a')+' · OI '+(x.oi??'n/a')+' · ΔOI '+(x.oi_change??'n/a')+' · volume '+(x.volume??'n/a')+' · age '+Math.round(x.age_seconds)+'s').join(' | '):'No actual CE/PE pair candles at the selected minute for this strike.';
 }
 el('spotPrice').textContent=results[0].candles.length?Number(results[0].candles[results[0].candles.length-1].close).toFixed(2):'—';
 el('optionPrice').textContent=results[1].candles.length?Number(results[1].candles[results[1].candles.length-1].close).toFixed(2):'—'}catch(e){error(e)}}
