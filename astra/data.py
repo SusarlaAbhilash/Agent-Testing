@@ -12,7 +12,7 @@ class DataUnavailable(RuntimeError):
 class DataCatalog:
     """Reads actual candles; the selector excludes manifest-only contracts with no rows."""
     def __init__(self):
-        self._spot = self._futures = self._manifest = self._mapping = self._conn = None
+        self._spot = self._manifest = self._mapping = self._conn = None
 
     @staticmethod
     def _require(path: Path, label: str) -> None:
@@ -34,22 +34,6 @@ class DataCatalog:
             frame["trade_date"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
             self._spot = frame.reset_index(drop=True)
         return self._spot
-
-    @property
-    def futures(self):
-        if self._futures is None:
-            self._require(config.FUTURES_FILE, "NIFTY futures VWAP reference data")
-            frame = pd.read_csv(config.FUTURES_FILE)
-            required = {"timestamp", "close", "volume", "vwap_session", "expiry"}
-            missing = required - set(frame.columns)
-            if missing: raise DataUnavailable(f"Futures reference CSV is missing columns: {sorted(missing)}")
-            frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
-            frame["expiry"] = pd.to_datetime(frame["expiry"], errors="coerce")
-            frame = frame.dropna(subset=["timestamp", "expiry"]).copy()
-            frame["trade_date"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
-            for col in ("close", "volume", "vwap_session"): frame[col] = pd.to_numeric(frame[col], errors="coerce")
-            self._futures = frame.sort_values(["timestamp", "expiry"]).drop_duplicates("timestamp").reset_index(drop=True)
-        return self._futures
 
     @property
     def manifest(self):
@@ -319,7 +303,7 @@ class DataCatalog:
         }
 
     def health(self):
-        return {"spot_file": config.SPOT_FILE.exists(), "futures_reference_file": config.FUTURES_FILE.exists(),
+        return {"spot_file": config.SPOT_FILE.exists(),
             "options_file": config.OPTIONS_FILE.exists(),
             "options_lfs_pointer": config.is_git_lfs_pointer(config.OPTIONS_FILE),
             "manifest_file": config.MANIFEST_FILE.exists(), "daily_mapping_file": config.DAILY_MAPPING_FILE.exists(),
