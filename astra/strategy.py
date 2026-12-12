@@ -31,6 +31,7 @@ class Signal:
     option_rsi: float | None = None
     relative_volume: float | None = None
     oi_change: float | None = None
+    premium_change: float | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
