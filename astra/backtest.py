@@ -17,48 +17,47 @@ def build_signal_frame(
     min_option_premium: float = 130.0,
     opposite_rsi_block: float = 60.0,
 ) -> pd.DataFrame:
-    """Build no-lookahead entry candidates plus explicit rejection diagnostics."""
+    """Build the built-in RSI-only entry/exit signals.
+
+    Entry: own RSI previous <= 30, current > 30, current option candle green,
+    and a fresh same-strike/same-expiry opposite RSI <= 60. No EMA, VWAP,
+    MACD, ADX, breakout, volume or OI filter is applied.
+    """
     if side not in ("CE", "PE"):
         raise ValueError("side must be CE or PE")
     if min_option_premium < 0 or opposite_rsi_block <= 0:
-        raise ValueError("Premium floor and opposing RSI threshold must be non-negative/positive")
-    if spot.empty or option.empty:
+        raise ValueError("Invalid contract-selection premium or opposite RSI threshold")
+    if option.empty:
         return pd.DataFrame()
-    if spot["timestamp"].duplicated().any() or option["timestamp"].duplicated().any():
-        raise ValueError("Duplicate timestamps found; audit source duplicates before backtesting.")
+    if option["timestamp"].duplicated().any():
+        raise ValueError("Duplicate option timestamps found; audit source duplicates before backtesting.")
 
-    s, o = add_spot_indicators(spot), add_option_indicators(option)
-    s["timestamp"] = pd.to_datetime(s["timestamp"], utc=True)
-    o["timestamp"] = pd.to_datetime(o["timestamp"], utc=True)
-    five = resample_spot_5m(spot)
-    five["timestamp"] = pd.to_datetime(five["timestamp"], utc=True)
-    five["bar_complete_at"] = five["timestamp"] + pd.Timedelta(minutes=5)
-    five = five.rename(columns={"close": "spot_5m_close", "ema_5": "ema_5_5m",
-                                "ema_20": "ema_20_5m", "vwap": "vwap_5m"})
-    s["bar_complete_at"] = s["timestamp"] + pd.Timedelta(minutes=1)
-    aligned = pd.merge_asof(
-        s.sort_values("bar_complete_at"),
-        five[["bar_complete_at", "spot_5m_close", "ema_5_5m", "ema_20_5m",
-              "rsi_5m", "vwap_5m", "adx_5m"]].sort_values("bar_complete_at"),
-        on="bar_complete_at", direction="backward",
-    )
-    o = o.rename(columns={"open": "option_open", "high": "option_high", "low": "option_low",
-                          "close": "option_close", "volume": "option_volume", "oi": "option_oi",
-                          "ema_9": "option_ema_9", "rsi_option": "option_rsi"})
-    frame = aligned.merge(
-        o[["timestamp", "option_open", "option_high", "option_low", "option_close",
-           "option_volume", "option_oi", "option_ema_9", "option_rsi", "relative_volume", "oi_change", "premium_change"]],
-        on="timestamp", how="inner",
-    ).sort_values("timestamp").reset_index(drop=True)
+    selected = add_option_indicators(option)
+    selected["timestamp"] = pd.to_datetime(selected["timestamp"], utc=True, errors="coerce")
+    selected = selected.dropna(subset=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
+    selected = selected.rename(columns={
+        "open": "option_open",
+        "high": "option_high",
+        "low": "option_low",
+        "close": "option_close",
+        "volume": "option_volume",
+        "oi": "option_oi",
+        "rsi_option": "option_rsi",
+    })
+    frame = selected.copy()
 
     if opposite_option is not None and not opposite_option.empty:
-        opp = add_option_indicators(opposite_option)
-        opp["timestamp"] = pd.to_datetime(opp["timestamp"], utc=True, errors="coerce")
-        opp = opp.dropna(subset=["timestamp"]).sort_values("timestamp")
-        opp = opp[["timestamp", "rsi_option"]].rename(columns={"rsi_option": "opposite_option_rsi"})
+        if opposite_option["timestamp"].duplicated().any():
+            raise ValueError("Duplicate opposite-option timestamps found; audit source duplicates before backtesting.")
+        opposite = add_option_indicators(opposite_option)
+        opposite["timestamp"] = pd.to_datetime(opposite["timestamp"], utc=True, errors="coerce")
+        opposite = opposite.dropna(subset=["timestamp"]).sort_values("timestamp")
+        opposite = opposite[["timestamp", "rsi_option"]].rename(
+            columns={"rsi_option": "opposite_option_rsi"}
+        )
         frame = pd.merge_asof(
             frame.sort_values("timestamp"),
-            opp,
+            opposite,
             on="timestamp",
             direction="backward",
             tolerance=pd.Timedelta(seconds=60),
@@ -66,67 +65,52 @@ def build_signal_frame(
     else:
         frame["opposite_option_rsi"] = np.nan
 
-    if frame.empty:
-        return frame
-
-    adx5 = pd.to_numeric(frame["adx_5m"], errors="coerce").fillna(
-        pd.to_numeric(frame["adx_1m"], errors="coerce")).fillna(0)
-    spread = (frame["ema_5"] - frame["ema_20"]).abs() / frame["close"].abs().clip(lower=1) * 100
-    atr_base = pd.to_numeric(frame["atr_1m"], errors="coerce").rolling(30, min_periods=15).median().shift(1)
-    atr_ratio = pd.to_numeric(frame["atr_1m"], errors="coerce") / atr_base.replace(0, np.nan)
-    bull1 = (frame["ema_5"] > frame["ema_20"]) & (frame["close"] > frame["vwap"])
-    bear1 = (frame["ema_5"] < frame["ema_20"]) & (frame["close"] < frame["vwap"])
-    bull5 = (frame["ema_5_5m"] > frame["ema_20_5m"]) & (frame["spot_5m_close"] > frame["vwap_5m"])
-    bear5 = (frame["ema_5_5m"] < frame["ema_20_5m"]) & (frame["spot_5m_close"] < frame["vwap_5m"])
-    bullish, bearish = bull1 & bull5, bear1 & bear5
-    vol_expansion = atr_ratio >= 1.50
-    sideways = (adx5 < 18) | (spread < 0.025)
-    regime = np.select([vol_expansion, sideways, bullish, bearish],
-                       ["VOLATILITY_EXPANSION", "SIDEWAYS", "BULLISH", "BEARISH"], default="TRANSITION")
-    prior_high = pd.to_numeric(frame["high"], errors="coerce").rolling(20, min_periods=20).max().shift(1)
-    prior_low = pd.to_numeric(frame["low"], errors="coerce").rolling(20, min_periods=20).min().shift(1)
-    if side == "CE":
-        trend, breakout = bullish, frame["close"] > prior_high
-        rsi_ok = (frame["rsi_1m"] >= 55) & (frame["rsi_5m"] >= 52)
-        frame["breakout_level"] = prior_high
-    else:
-        trend, breakout = bearish, frame["close"] < prior_low
-        rsi_ok = (frame["rsi_1m"] <= 45) & (frame["rsi_5m"] <= 48)
-        frame["breakout_level"] = prior_low
-
-    # Entry uses a selected-option RSI reclaim above 30. RSI 50 and 60 are
-    # post-entry management levels, not entry confirmation thresholds.
     selected_rsi = pd.to_numeric(frame["option_rsi"], errors="coerce")
-    frame["option_rsi_30_reclaim"] = (selected_rsi.shift(1) < 30) & (selected_rsi >= 30)
-    premium_momentum = (frame["option_close"] > frame["option_ema_9"]) & frame["option_rsi_30_reclaim"]
-    volume_ok = frame["relative_volume"] >= 1.10
-    oi_ok = (frame["oi_change"] > 0) & (frame["premium_change"] > 0) & (frame["option_oi"] > 0)
-    regime_ok = pd.Series(np.isin(regime, ["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"]), index=frame.index)
-    regime_ok &= trend
-    frame["regime"] = regime
-    frame["adx_5m_effective"] = adx5
-    frame["ema_spread_pct"] = spread
-    frame["atr_expansion_ratio"] = atr_ratio
-    frame["opposite_rsi_veto"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce") >= opposite_rsi_block
-    frame["opposite_rsi_available"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce").notna()
-    frame["option_rsi_30_touch"] = selected_rsi <= 30
+    previous_rsi = selected_rsi.shift(1)
+    opposite_rsi = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce")
+    frame["option_rsi_previous"] = previous_rsi
+    frame["opposite_rsi_available"] = opposite_rsi.notna()
+    frame["option_rsi_30_reclaim"] = (
+        previous_rsi.le(30.0) & selected_rsi.gt(30.0)
+    ).fillna(False)
+    frame["green_candle"] = (
+        pd.to_numeric(frame["option_close"], errors="coerce")
+        > pd.to_numeric(frame["option_open"], errors="coerce")
+    ).fillna(False)
+    frame["candidate_signal"] = (
+        frame["option_rsi_30_reclaim"] & frame["green_candle"]
+    ).fillna(False)
+
+    # The exact boundary is intentional: opposite RSI == 60 is allowed.
+    frame["opposite_rsi_veto"] = opposite_rsi.gt(opposite_rsi_block).fillna(False)
     frame["rsi_30_reclaim_blocked"] = (
-        (frame["option_rsi_30_reclaim"] | frame["option_rsi_30_touch"])
-        & frame["opposite_rsi_veto"]
+        frame["candidate_signal"] & frame["opposite_rsi_veto"]
     )
-    frame["minimum_premium_ok"] = pd.to_numeric(frame["option_close"], errors="coerce") >= min_option_premium
-    frame["candidate_signal"] = (regime_ok & trend & breakout & rsi_ok & premium_momentum & volume_ok & oi_ok).fillna(False)
-    frame["opposite_rsi_missing_signal"] = frame["candidate_signal"] & ~frame["opposite_rsi_available"]
-    frame["premium_rejected_signal"] = frame["candidate_signal"] & ~frame["minimum_premium_ok"]
-    frame["opposite_rsi_rejected_signal"] = frame["candidate_signal"] & frame["opposite_rsi_veto"]
-    # Premium is finally checked against the next candle's entry OPEN in simulate_trade.
+    frame["opposite_rsi_missing_signal"] = (
+        frame["candidate_signal"] & ~frame["opposite_rsi_available"]
+    )
+    frame["opposite_rsi_rejected_signal"] = (
+        frame["candidate_signal"] & frame["opposite_rsi_veto"]
+    )
+    frame["premium_rejected_signal"] = False
+    frame["minimum_premium_ok"] = True
+    frame["option_rsi_30_touch"] = selected_rsi.le(30.0).fillna(False)
+    frame["rsi_60_exit_signal"] = (
+        previous_rsi.lt(60.0) & selected_rsi.ge(60.0)
+    ).fillna(False)
     frame["buy_signal"] = (
-        frame["candidate_signal"] & frame["opposite_rsi_available"] & ~frame["opposite_rsi_veto"]
+        frame["candidate_signal"]
+        & frame["opposite_rsi_available"]
+        & ~frame["opposite_rsi_veto"]
     ).fillna(False)
     frame["side"] = side
+    frame["regime"] = "RSI_ONLY"
+    frame["entry_reason"] = np.where(
+        frame["buy_signal"],
+        f"{side} RSI crossed above 30 on a green candle; opposite RSI is <= {opposite_rsi_block}.",
+        "",
+    )
     return frame
-
-
 
 def collect_rejected_scenarios(
     scan: pd.DataFrame,
