@@ -69,6 +69,7 @@ def rsi_entry_mask(option: pd.DataFrame, opposite_rsi: pd.Series) -> pd.Series:
 def metrics(trades):
     if not trades:
         return {"trades": 0, "wins": 0, "losses": 0, "breakeven": 0, "win_rate_pct": None,
+                "win_rate_excluding_breakeven_pct": None,
                 "gross_pnl": 0.0, "net_pnl": 0.0, "profit_factor": None, "expectancy": None, "max_drawdown": 0.0}
     frame = pd.DataFrame(trades).sort_values(["exit_time", "entry_time"]).reset_index(drop=True)
     pnl = pd.to_numeric(frame["net_pnl"], errors="coerce").fillna(0.0)
@@ -78,6 +79,8 @@ def metrics(trades):
     return {
         "trades": int(len(pnl)), "wins": int((pnl > 0).sum()), "losses": int((pnl < 0).sum()),
         "breakeven": int((pnl == 0).sum()), "win_rate_pct": round(float((pnl > 0).mean() * 100), 2),
+        "win_rate_excluding_breakeven_pct": round(float((pnl > 0).sum() / max(1, (pnl > 0).sum() + (pnl < 0).sum()) * 100), 2)
+            if ((pnl > 0).sum() + (pnl < 0).sum()) else None,
         "gross_pnl": round(float(pd.to_numeric(frame["gross_pnl"]).sum()), 2),
         "net_pnl": round(float(pnl.sum()), 2),
         "profit_factor": round(float(wins.sum() / abs(losses.sum())), 3) if losses.sum() else (None if not wins.sum() else "Infinity"),
@@ -302,11 +305,11 @@ def run_rsi_only_backtest(catalog, *, start_date, end_date, lots, stop_loss_pct,
             ).sort_values("timestamp").reset_index(drop=True)
 
             current = pd.to_numeric(frame["rsi"], errors="coerce")
-            previous = current.shift(1)
+            previous = pd.to_numeric(frame["previous_rsi"], errors="coerce")
             reclaim = (previous <= 30.0) & (current > 30.0)
             green = pd.to_numeric(frame["close"], errors="coerce") > pd.to_numeric(frame["open"], errors="coerce")
             opposite_value = pd.to_numeric(frame["opposite_rsi"], errors="coerce")
-            missing = reclaim & opposite_value.isna()
+            missing = reclaim & green & opposite_value.isna()
             veto = reclaim & green & opposite_value.notna() & (opposite_value > 60.0)
             eligible = rsi_entry_mask(frame, frame["opposite_rsi"])
             frame["buy_signal"] = eligible
@@ -416,7 +419,8 @@ def run_rsi_only_backtest(catalog, *, start_date, end_date, lots, stop_loss_pct,
         "## RSI-only result", "", "| Metric | Result |", "|---|---:|",
         f"| Trades | {headline['trades']} |", f"| Wins | {headline['wins']} |",
         f"| Losses | {headline['losses']} |", f"| Breakeven | {headline['breakeven']} |",
-        f"| Win rate | {headline['win_rate_pct']}% |" if headline["win_rate_pct"] is not None else "| Win rate | Undefined — no completed trades |",
+        f"| Win rate (wins / all trades, includes breakeven) | {headline['win_rate_pct']}% |" if headline["win_rate_pct"] is not None else "| Win rate | Undefined — no completed trades |",
+        f"| Win rate (excluding breakeven) | {headline['win_rate_excluding_breakeven_pct']}% |" if headline["win_rate_excluding_breakeven_pct"] is not None else "| Win rate excluding breakeven | Undefined |",
         f"| Gross P&L | ₹{headline['gross_pnl']:,.2f} |", f"| Net P&L | ₹{headline['net_pnl']:,.2f} |",
         f"| Profit factor | {headline['profit_factor']} |", f"| Expectancy / trade | {headline['expectancy']} |",
         f"| Max drawdown | ₹{headline['max_drawdown']:,.2f} |",
@@ -432,7 +436,9 @@ def run_rsi_only_backtest(catalog, *, start_date, end_date, lots, stop_loss_pct,
         f"- Entry at signal candle close; initial stop {stop_loss_pct}% below entry; RSI {breakeven_rsi} moves stop to entry from next candle; RSI cross {exit_rsi} exits at candle close.",
         "- Wilder RSI state is carried across days for each instrument. Uses historical contract lot sizes.",
         "- Slippage and charges are zero unless supplied; brokerage and statutory costs are not included.",
-        "- A touched active stop is prioritized over a close-based RSI exit in the same minute.", "",
+        "- A touched active stop is prioritized over a close-based RSI exit in the same minute.",
+        "- The reported all-trade win rate includes breakeven trades in its denominator. The additional ex-breakeven rate is wins divided by wins plus losses.",
+        "- The exhaustive scan permits different strikes to overlap. It is a contract-signal research result, not a single-position/capital-constrained portfolio return." "",
         "## Output files", "",
         "- trade_journal_rsi_only.csv: entry/exit time, strike, side, expiry, price and P&L.",
         "- daily_summary_rsi_only.csv: every mapped session, including no-trade days.",
