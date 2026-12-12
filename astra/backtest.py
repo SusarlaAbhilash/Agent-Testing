@@ -16,6 +16,7 @@ def build_signal_frame(
     opposite_option: pd.DataFrame | None = None,
     min_option_premium: float = 130.0,
     opposite_rsi_block: float = 60.0,
+    session_date: str | None = None,
 ) -> pd.DataFrame:
     """Build the built-in RSI-only entry/exit signals.
 
@@ -110,7 +111,10 @@ def build_signal_frame(
         f"{side} RSI crossed above 30 on a green candle; opposite RSI is <= {opposite_rsi_block}.",
         "",
     )
-    return frame
+    if session_date is not None:
+        local_dates = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+        frame = frame.loc[local_dates.eq(session_date)].copy()
+    return frame.reset_index(drop=True)
 
 def collect_rejected_scenarios(
     scan: pd.DataFrame,
