@@ -114,8 +114,8 @@ def test_built_in_strategy_and_manual_testing_are_rsi_only():
     backtest = (HTML.parent.parent / "backtest.py").read_text(encoding="utf-8")
     strategy = (HTML.parent.parent / "strategy.py").read_text(encoding="utf-8")
     manual = (HTML.parent / "testing.html").read_text(encoding="utf-8")
-    pine_1m = (HTML.parent.parent / "pine" / "ASTRA_NIFTY_Option_Tester_v6.pine").read_text(encoding="utf-8")
-    pine_5m = (HTML.parent.parent / "pine" / "ASTRA_NIFTY_Option_Tester_5m_v6.pine").read_text(encoding="utf-8")
+    pine_1m = (HTML.parent.parent.parent / "pine" / "ASTRA_NIFTY_Option_Tester_v6.pine").read_text(encoding="utf-8")
+    pine_5m = (HTML.parent.parent.parent / "pine" / "ASTRA_NIFTY_Option_Tester_5m_v6.pine").read_text(encoding="utf-8")
 
     assert "EMA/VWAP/RSI/ADX" not in api
     for forbidden in ("ema(", "vwap", "adx(", "breakout", "relative_volume", "oi_change"):
