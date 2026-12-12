@@ -100,3 +100,19 @@ def test_range_backtest_selects_exact_mapped_expiry_and_real_contract_key():
     assert result["mapping_days"] == 1
     assert result["trades_count"] == 0
     assert result["skipped_days"] == 1
+
+
+
+def test_range_backtest_refuses_to_guess_when_daily_expiry_is_missing():
+    from datetime import date
+    from astra.backtest import run_date_range_backtest
+
+    catalog = FakeRangeCatalog()
+    catalog.mapping.loc[0, "expiry"] = None
+    result = run_date_range_backtest(
+        catalog, start_date=date(2026, 5, 4), end_date=date(2026, 5, 4),
+        option_type="CE", strike_offset=0,
+    )
+    assert catalog.requested_key is None
+    assert result["trades_count"] == 0
+    assert "Exact expiry is missing" in result["skipped"][0]["reason"]
