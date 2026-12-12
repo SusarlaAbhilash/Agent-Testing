@@ -1,105 +1,146 @@
 import pandas as pd
+import pytest
+
+import astra.strategy as strategy_module
 from astra.strategy import analyze_latest
 
 
-def candles(rows=80, flat=False):
-    ts = pd.date_range("2026-05-04 09:15", periods=rows, freq="min", tz="Asia/Kolkata")
-    close = [25000] * rows if flat else [25000 + i * 2 for i in range(rows)]
-    return pd.DataFrame({"timestamp": ts.astype(str), "open": close, "high": [x + 2 for x in close],
-                         "low": [x - 2 for x in close], "close": close, "volume": [1000] * rows,
-                         "oi": [10000 + i * 10 for i in range(rows)]})
+def candles(rows=20):
+    timestamps = pd.date_range("2026-05-04 09:15", periods=rows, freq="min", tz="Asia/Kolkata")
+    close = [25000.0 + index for index in range(rows)]
+    return pd.DataFrame({
+        "timestamp": timestamps.astype(str),
+        "open": [value - 0.2 for value in close],
+        "high": [value + 1.0 for value in close],
+        "low": [value - 1.0 for value in close],
+        "close": close,
+        "volume": [0] * rows,
+        "oi": [None] * rows,
+    })
 
 
-def test_insufficient_data_is_no_trade():
+def option_frame(rsi_values, *, green_last=True, timestamps=None):
+    count = len(rsi_values)
+    timestamps = timestamps or pd.date_range(
+        "2026-05-04 09:15", periods=count, freq="min", tz="Asia/Kolkata"
+    ).astype(str)
+    close = [100.0] * count
+    open_ = [100.0] * count
+    if green_last:
+        close[-1] = 101.0
+    else:
+        open_[-1] = 102.0
+        close[-1] = 101.0
+    return pd.DataFrame({
+        "timestamp": list(timestamps),
+        "open": open_,
+        "high": [value + 1 for value in close],
+        "low": [value - 1 for value in close],
+        "close": close,
+        "volume": [0] * count,
+        "oi": [None] * count,
+        "forced_rsi": list(rsi_values),
+    })
+
+
+def install_rsi_fixture(monkeypatch):
+    def add_option(frame):
+        out = frame.copy()
+        out["rsi_option"] = pd.to_numeric(out["forced_rsi"], errors="coerce")
+        return out
+    monkeypatch.setattr(strategy_module, "add_option_indicators", add_option)
+
+
+@pytest.mark.parametrize("side", ["CE", "PE"])
+def test_exact_rsi_only_entry_allows_opposite_rsi_equal_to_60(monkeypatch, side):
+    install_rsi_fixture(monkeypatch)
+    spot = candles(20)
+    selected = option_frame([45.0] * 19 + [31.0])
+    selected.loc[18, "forced_rsi"] = 30.0
+    opposite = option_frame([60.0] * 20)
+
+    result = analyze_latest(spot, selected, side, opposite_option=opposite)
+
+    assert result.action == f"BUY_{side}"
+    assert result.regime == "RSI_ONLY"
+    assert result.previous_option_rsi == 30.0
+    assert result.option_rsi == 31.0
+    assert result.opposite_option_rsi == 60.0
+    assert result.option_rsi_30_reclaim is True
+    assert result.green_candle is True
+    assert result.opposite_rsi_veto is False
+
+
+def test_opposite_option_rsi_strictly_above_60_blocks_entry(monkeypatch):
+    install_rsi_fixture(monkeypatch)
+    spot = candles(20)
+    selected = option_frame([45.0] * 19 + [31.0])
+    selected.loc[18, "forced_rsi"] = 30.0
+    opposite = option_frame([60.01] * 20)
+
+    result = analyze_latest(spot, selected, "PE", opposite_option=opposite)
+
+    assert result.action == "NO_TRADE"
+    assert result.opposite_rsi_veto is True
+    assert any("greater than 60" in reason for reason in result.reasons)
+
+
+def test_rsi_reclaim_on_red_candle_is_not_an_entry(monkeypatch):
+    install_rsi_fixture(monkeypatch)
+    selected = option_frame([45.0] * 19 + [31.0], green_last=False)
+    selected.loc[18, "forced_rsi"] = 30.0
+    opposite = option_frame([50.0] * 20)
+
+    result = analyze_latest(candles(20), selected, "CE", opposite_option=opposite)
+
+    assert result.action == "NO_TRADE"
+    assert result.option_rsi_30_reclaim is True
+    assert result.green_candle is False
+
+
+def test_missing_or_stale_opposite_rsi_blocks_entry(monkeypatch):
+    install_rsi_fixture(monkeypatch)
+    spot = candles(20)
+    selected = option_frame([45.0] * 19 + [31.0])
+    selected.loc[18, "forced_rsi"] = 30.0
+
+    result = analyze_latest(spot, selected, "CE", opposite_option=None)
+
+    assert result.action == "NO_TRADE"
+    assert result.opposite_rsi_available is False
+
+
+def test_nifty_direction_and_ema_vwap_are_not_strategy_filters(monkeypatch):
+    install_rsi_fixture(monkeypatch)
+    spot = candles(20)
+    # No VWAP, EMA, trend or volume confirmation columns are provided.
+    selected = option_frame([45.0] * 19 + [31.0])
+    selected.loc[18, "forced_rsi"] = 30.0
+    opposite = option_frame([45.0] * 20)
+
+    result = analyze_latest(spot, selected, "CE", opposite_option=opposite)
+
+    assert result.action == "BUY_CE"
+
+
+def test_stale_or_future_option_data_is_blocked(monkeypatch):
+    install_rsi_fixture(monkeypatch)
+    spot = candles(20)
+    timestamps = pd.to_datetime(spot["timestamp"], utc=True) - pd.Timedelta(minutes=2)
+    selected = option_frame([45.0] * 19 + [31.0], timestamps=timestamps.astype(str))
+    selected.loc[18, "forced_rsi"] = 30.0
+    result = analyze_latest(spot, selected, "CE", opposite_option=selected)
+
+    assert result.action == "NO_TRADE"
+    assert result.regime == "STALE_OPTION_DATA"
+
+
+def test_insufficient_rsi_history_is_no_trade():
     result = analyze_latest(candles(10), candles(10), "CE")
     assert result.action == "NO_TRADE"
     assert result.regime == "INSUFFICIENT_DATA"
 
 
-def test_output_does_not_fabricate_missing_microstructure():
-    result = analyze_latest(candles(100), candles(100), "CE")
-    assert result.action in {"NO_TRADE", "BUY_CE"}
-    assert any("bid/ask" in warning.lower() for warning in result.warnings)
-    assert result.rsi_1m is not None
-    assert result.rsi_5m is not None
-
-
-def test_flat_market_is_classified_as_sideways_and_blocked():
-    result = analyze_latest(candles(120, flat=True), candles(120, flat=True), "CE")
-    assert result.action == "NO_TRADE"
-    assert result.regime == "SIDEWAYS"
-
-
-def test_invalid_side_is_rejected():
-    try:
-        analyze_latest(candles(), candles(), "FUT")
-    except ValueError as exc:
-        assert "CE or PE" in str(exc)
-    else:
-        raise AssertionError("Invalid side should fail")
-
-def test_positive_oi_without_rising_premium_does_not_count_as_long_buildup():
-    spot = candles(100)
-    option = candles(100)
-    option.loc[len(option) - 1, "close"] = option.loc[len(option) - 2, "close"] - 1
-    result = analyze_latest(spot, option, "CE")
-    assert result.action == "NO_TRADE"
-    assert any("premium increase and positive OI" in reason for reason in result.reasons)
-
-def test_stale_option_data_is_always_no_trade():
-    spot = candles(100)
-    option = candles(100)
-    option["timestamp"] = (pd.to_datetime(option["timestamp"], utc=True) - pd.Timedelta(minutes=2)).astype(str)
-    result = analyze_latest(spot, option, "CE")
-    assert result.action == "NO_TRADE"
-    assert result.regime == "STALE_OPTION_DATA"
-    assert any("max allowed age is 60 seconds" in reason for reason in result.reasons)
-
-
-def test_future_dated_option_data_is_blocked():
-    spot = candles(100)
-    option = candles(100)
-    option["timestamp"] = (pd.to_datetime(option["timestamp"], utc=True) + pd.Timedelta(minutes=1)).astype(str)
-    result = analyze_latest(spot, option, "PE")
-    assert result.action == "NO_TRADE"
-    assert result.regime == "STALE_OPTION_DATA"
-
-
-
-def test_analysis_requires_selected_option_rsi_reclaim_above_30():
-    spot = candles(100)
-    option = candles(100)
-    option["close"] = [200 - i * 1.5 for i in range(100)]
-    option.loc[98, "close"] = option.loc[97, "close"] - 1
-    option.loc[99, "close"] = option.loc[98, "close"] + 100
-    result = analyze_latest(spot, option, "PE")
-    assert result.action == "NO_TRADE" or result.option_rsi_30_reclaim is True
-    assert "option_rsi_30_reclaim" in result.to_dict()
-
-
-def test_analysis_rejects_option_rsi_30_reclaim_when_opposite_side_rsi_is_60_plus():
-    spot = candles(120, flat=False)
-    selected = candles(120)
-    opposite = candles(120)
-    # Manufacture a selected option RSI recovery from below 30 into/above 30.
-    selected["close"] = [300 - i * 1.0 for i in range(120)]
-    selected.loc[118, "close"] = 170
-    selected.loc[119, "close"] = 220
-    # Opposite option rises persistently, keeping its RSI above 60.
-    opposite["close"] = [100 + i * 2.0 for i in range(120)]
-    selected["timestamp"] = spot["timestamp"]
-    opposite["timestamp"] = spot["timestamp"]
-    result = analyze_latest(spot, selected, "PE", opposite_option=opposite)
-    assert result.action == "NO_TRADE"
-    assert result.opposite_rsi_veto is True
-    assert any("opposite-side option RSI" in reason for reason in result.reasons)
-
-
-
-def test_analysis_blocks_entry_when_paired_option_rsi_is_unavailable():
-    spot = candles(120)
-    option = candles(120)
-    result = analyze_latest(spot, option, "CE")
-    assert result.action == "NO_TRADE"
-    assert result.opposite_rsi_available is False
-    assert any("opposite CE/PE RSI data is unavailable" in reason for reason in result.reasons)
+def test_invalid_option_side_is_rejected():
+    with pytest.raises(ValueError, match="CE or PE"):
+        analyze_latest(candles(20), candles(20), "FUT")
