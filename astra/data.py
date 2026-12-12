@@ -78,7 +78,7 @@ class DataCatalog:
             self._conn.execute("SET TimeZone='Asia/Kolkata'")
             cached = list(config.OPTIONS_PARQUET_DIR.rglob("*.parquet")) if config.OPTIONS_PARQUET_DIR.exists() else []
             if cached:
-                path = config.OPTIONS_PARQUET_GLOB.replace("'", "''")
+                path = str(config.OPTIONS_PARQUET_DIR / "**" / "*.parquet").replace("'", "''")
                 self._conn.execute(f"CREATE VIEW option_source AS SELECT * FROM read_parquet('{path}', hive_partitioning=true)")
             else:
                 path = str(config.OPTIONS_FILE).replace("'", "''")
