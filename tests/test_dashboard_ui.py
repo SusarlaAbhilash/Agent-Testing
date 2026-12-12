@@ -72,20 +72,18 @@ def test_dashboards_prepare_historical_index_before_loading_contracts():
 
 
 def test_every_dashboard_button_has_a_click_handler_and_api_endpoint():
+    import re
+
     dashboard = HTML.read_text(encoding="utf-8")
     manual = (HTML.parent / "testing.html").read_text(encoding="utf-8")
     for page in (dashboard, manual):
-        import re
-        button_ids = re.findall(r'<button[^>]*id=["']([^"']+)["']', page)
+        button_ids = re.findall(r"<button[^>]*id=['\"]([^'\"]+)['\"]", page)
         for button_id in button_ids:
-            assert re.search(
-                rf'getElementById\(["']{re.escape(button_id)}["']\)|\$\(["']{re.escape(button_id)}["']\)',
-                page,
+            dashboard_binding = f"el('{button_id}').addEventListener('click'"
+            manual_binding = f'$("{button_id}").addEventListener("click"'
+            assert dashboard_binding in page or manual_binding in page, (
+                f"Button {button_id} has no click handler."
             )
-            assert re.search(
-                rf'["']{re.escape(button_id)}["']\.addEventListener\(["']click["']',
-                page,
-            ), f"Button {button_id} has no click handler."
     assert "min_option_premium:el('minOptionPremium').value" in dashboard
     assert "stop_loss_pct:el('stopPct').value" in dashboard
     assert "breakeven_rsi:el('rsiBreakeven').value" in dashboard
