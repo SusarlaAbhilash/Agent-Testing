@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASTRA · NIFTY Options Intelligence</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--line:#283550;--text:#ecf2ff;--muted:#9aa9c3;--accent:#83b6ff;--green:#55d6a2;--amber:#ffc56b;--red:#ff7b86}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1000px 500px at 20% -10%,#1a2b4d 0%,transparent 60%),var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,Segoe UI,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:20px 28px;border-bottom:1px solid var(--line);background:#0d1425dd;position:sticky;top:0;z-index:2}
+.brand{font-size:20px;font-weight:800;letter-spacing:.14em}.brand span{color:var(--accent)}.sub{color:var(--muted);font-size:12px}.pill{border:1px solid var(--line);border-radius:20px;padding:6px 11px;color:var(--green);font-size:12px}
+main{max-width:1380px;margin:auto;padding:24px}.grid{display:grid;grid-template-columns:320px 1fr;gap:18px}.panel{background:linear-gradient(150deg,#141e34,#10182a);border:1px solid var(--line);border-radius:14px;padding:18px}
+.panel h2{font-size:14px;margin:0 0 14px;letter-spacing:.05em}.field{margin-bottom:14px}.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
+select,button,input[type=date],input[type=number]{font:inherit;color:var(--text);background:#0d1628;border:1px solid #34445f;border-radius:8px;padding:10px;width:100%}button{background:#24456f;border-color:#3a6ba3;cursor:pointer;font-weight:700}button:disabled{opacity:.5}
+.muted{color:var(--muted)}.statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.stat{background:#0d1628;border:1px solid var(--line);border-radius:10px;padding:13px}.stat small{color:var(--muted);display:block}.stat strong{font-size:18px;display:block;margin-top:4px}
+.content{display:grid;gap:16px}.chartbox{height:300px;background:#0c1425;border:1px solid var(--line);border-radius:10px;padding:10px}.chartbox svg{width:100%;height:100%}.twocol{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.signal{border:1px solid var(--line);background:#0d1628;border-radius:12px;padding:16px}.signal .state{font-size:23px;font-weight:800;margin:6px 0}.signal.no .state{color:var(--amber)}.signal.yes .state{color:var(--green)}
+.reason{padding:5px 0;border-bottom:1px solid #26344b;color:#c4d0e5}.warning{color:var(--amber);font-size:12px;padding-top:7px}.error{color:var(--red);font-size:12px;white-space:pre-wrap}.footer{color:var(--muted);font-size:11px;text-align:center;padding:24px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.statgrid{grid-template-columns:repeat(2,1fr)}.twocol{grid-template-columns:1fr}header{padding:16px}main{padding:14px}}
+</style></head><body>
+<header><div><div class="brand">ASTRA<span> / NIFTY</span></div><div class="sub">Options intelligence · Historical research terminal</div></div><div class="pill">PAPER / RESEARCH ONLY · LIVE ORDERS DISABLED</div></header>
+<main><div class="grid"><aside class="panel"><h2>BACKTEST & MARKET SELECTION</h2>
+<div class="field"><label for="date">Trading date</label><select id="date"><option>Loading dates…</option></select></div>
+<div class="field"><label for="side">Option side</label><select id="side"><option value="CE">CALL (CE)</option><option value="PE">PUT (PE)</option></select></div>
+<div class="field"><label for="contract">Available strike / expiry</label><select id="contract" disabled><option>Select a date first</option></select></div>
+<div class="field"><button id="analyze">ANALYZE SELECTED CONTRACT</button></div><div class="field"><button id="backtest">RUN SINGLE-CONTRACT PAPER REPLAY</button></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>DATE-RANGE BACKTEST</h2>
+<div class="field"><label for="periodPreset">Backtest period</label><select id="periodPreset">
+<option value="1">1 trading day</option><option value="2">2 trading days</option><option value="3">3 trading days</option>
+<option value="5">1 week (5 trading days)</option><option value="21">1 month (21 trading days)</option><option value="custom">Custom date range</option>
+</select></div>
+<div class="field"><label for="rangeStart">Start date</label><input id="rangeStart" type="date"></div>
+<div class="field"><label for="rangeEnd">End date</label><input id="rangeEnd" type="date"></div>
+<div class="field"><label for="strikeOffset">Strike offset from daily ATM (steps)</label><input id="strikeOffset" type="number" min="-10" max="10" value="0"></div>
+<div class="field"><label for="lots">Lots</label><input id="lots" type="number" min="1" max="10" value="2"></div>
+<div class="field"><label for="stopPct">Initial stop loss (%)</label><input id="stopPct" type="number" min="1" max="80" value="20"></div>
+<div class="field"><label for="minOptionPremium">Minimum option premium (₹)</label><input id="minOptionPremium" type="number" min="0" value="130"></div>
+<div class="field"><label for="rsiBreakeven">Move stop to cost at option RSI</label><input id="rsiBreakeven" type="number" min="1" max="99" value="50"></div>
+<div class="field"><label for="rsiExit">Exit remaining trade at option RSI</label><input id="rsiExit" type="number" min="1" max="100" value="60"></div>
+<div class="field"><button id="rangeRun">RUN DATE-RANGE PAPER BACKTEST</button></div>
+<div id="rangeStatus" class="warning">Partitioned data index is required for a date-range scan.</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>AUTOMATIC STRIKE SCAN</h2>
+<div class="field"><label for="autoSide">Options to scan</label><select id="autoSide"><option value="BOTH">CE + PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></div>
+<div class="field"><button id="autoRun">RUN AUTOMATIC BACKTEST · ALL MAPPED STRIKES</button></div>
+<div class="warning">Scans actual contracts for the selected expiry. The ₹130 filter is option premium, not NIFTY strike price. CE/PE RSI conflicts and other rejected setups are logged below.</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>ROLLING WALK-FORWARD RESEARCH</h2>
+<div class="field"><label for="wfTrainMonths">Training window (months)</label><input id="wfTrainMonths" type="number" min="1" max="12" value="3"></div>
+<div class="field"><label for="wfTestMonths">Out-of-sample test (months)</label><input id="wfTestMonths" type="number" min="1" max="6" value="1"></div>
+<div class="field"><label for="wfMinTrades">Minimum training trades</label><input id="wfMinTrades" type="number" min="1" max="100" value="5"></div>
+<div class="field"><button id="walkForwardRun">RUN WALK-FORWARD RESEARCH</button></div>
+<div class="warning">Uses earlier windows to select parameters. A fold with weak training evidence remains NO TRADE.</div>
+<div id="health" class="muted">Checking dataset…</div><div id="message" class="error"></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><div class="muted">Contracts appear only when actual option candles exist on the selected date and match the contract manifest.</div></aside>
+<section class="content"><div class="statgrid"><div class="stat"><small>NIFTY SPOT</small><strong id="spotPrice">—</strong></div><div class="stat"><small>OPTION LTP</small><strong id="optionPrice">—</strong></div><div class="stat"><small>RSI CONTEXT</small><strong id="rsi">1m + completed 5m</strong></div><div class="stat"><small>MARKET REGIME</small><strong id="regime">—</strong></div></div>
+<div class="panel"><h2>NIFTY 1-MINUTE PRICE</h2><div class="chartbox"><svg id="spotChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
+<div class="panel"><h2>SELECTED OPTION · 1-MINUTE PRICE</h2><div class="chartbox"><svg id="optionChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
+<div class="panel"><h2>HISTORICAL OPTION CHAIN · SELECTED EXPIRY</h2>
+<div id="chainSummary" class="muted">Choose a date and contract to load the as-of chain.</div>
+<div><strong>Selected strike · CE / PE comparison</strong><div id="pairSummary" class="muted">—</div></div>
+<div class="twocol"><div><strong>Highest CE OI strikes</strong><pre id="topCeOi" class="muted">—</pre></div>
+<div><strong>Highest PE OI strikes</strong><pre id="topPeOi" class="muted">—</pre></div></div>
+<div class="warning">OI, OI change and volume are derived from actual minute candles. This is not live bid/ask, IV or Greeks data.</div>
+</div>
+<div class="twocol"><div class="signal no" id="signal"><div class="muted">ASTRA FILTER RESULT</div><div class="state">NO TRADE</div><div id="reasons" class="muted">Choose a date and actual contract, then analyze.</div></div>
+<div class="panel"><h2>DATA COVERAGE</h2><div id="capabilities" class="muted">Loading capabilities…</div><div class="warning">Historical bid/ask, IV and Greeks are absent from provided candles. ASTRA marks them unavailable rather than fabricating them.</div></div></div>
+<div class="panel"><h2>SINGLE-CONTRACT PAPER REPLAY</h2><pre id="backtestResult" class="muted">No replay has been run.</pre></div>
+<div class="panel"><h2>DATE-RANGE BACKTEST · TRADE JOURNAL & MFE/MAE</h2><pre id="rangeResult" class="muted">No range backtest has been run.</pre></div>
+<div class="panel"><h2>AUTOMATIC BACKTEST · SELECTED STRIKES & REJECTIONS</h2><pre id="autoResult" class="muted">No automatic scan has been run.</pre></div>
+<div class="panel"><h2>WALK-FORWARD · UNSEEN TEST WINDOWS</h2><pre id="walkForwardResult" class="muted">No walk-forward research has been run.</pre></div></section></div>
+<div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
+<script>
+const el=id=>document.getElementById(id);let contracts=[];let availableDates=[];
+async function api(url){const r=await fetch(url),d=await r.json();if(!r.ok)throw new Error(d.detail||d.error||("HTTP "+r.status));return d}
+function draw(id,rows,color){const svg=el(id);if(!rows||!rows.length){svg.innerHTML='<text x="450" y="140" text-anchor="middle" fill="#9aa9c3">No candles available</text>';return}
+const vals=rows.map(x=>Number(x.close)).filter(Number.isFinite);if(!vals.length)return;const min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;
+const pts=vals.map((v,i)=>(30+i*840/Math.max(1,vals.length-1))+','+(255-(v-min)/range*220)).join(' ');
+svg.innerHTML='<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="2.1" vector-effect="non-scaling-stroke"/><text x="32" y="16" fill="#9aa9c3" font-size="12">'+max.toFixed(2)+'</text><text x="32" y="275" fill="#9aa9c3" font-size="12">'+min.toFixed(2)+'</text>'}
+function selected(){return contracts.find(x=>x.instrument_key===el('contract').value)}
+function error(e){el('message').textContent=e.message||String(e)}
+function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
+async function loadDates(){try{const results=await Promise.all([api('/api/dates'),api('/api/health'),api('/api/capabilities')]),d=results[0],h=results[1],c=results[2];
+availableDates=d.dates;
+el('date').innerHTML=d.dates.map(x=>'<option value="'+x+'">'+x+'</option>').join('');
+if(d.dates.length){el('rangeEnd').value=d.dates[d.dates.length-1];el('periodPreset').value='1';applyPeriodPreset();}
+el('rangeStatus').textContent=h.options_parquet_indexed?'Date-partitioned Parquet index detected. Range backtest is enabled.':'Run python scripts/build_option_index.py once after git lfs pull to enable fast date-range backtests.';
+el('health').textContent='Dataset: '+h.status+' · '+h.spot_dates+' spot dates · '+h.dataset_first_date+' → '+h.dataset_last_date+(h.options_parquet_indexed?' · Parquet indexed':' · source CSV mode');
+el('capabilities').innerHTML='<b>Implemented</b><br>'+c.implemented.join('<br>')+'<br><br><b>Not available in source</b><br>'+c.not_available_in_source_data.join('<br>');await loadContracts()}catch(e){error(e);el('health').textContent='Dataset not ready'}}
+async function loadContracts(){try{el('message').textContent='';const d=await api('/api/strikes?trade_date='+el('date').value+'&option_type='+el('side').value);contracts=d.contracts;el('contract').disabled=!contracts.length;
+el('contract').innerHTML=contracts.length?contracts.map(c=>'<option value="'+c.instrument_key+'">'+c.strike+' '+c.option_type+' · '+c.expiry+' · '+c.candle_count+' candles</option>').join(''):'<option>No actual contracts for this date/side</option>';if(contracts.length)await loadCharts();else clearCharts()}catch(e){error(e)}}
+async function loadCharts(){try{const c=selected();if(!c)return;const d=el('date').value,results=await Promise.all([api('/api/candles/spot?trade_date='+d),api('/api/candles/option?trade_date='+d+'&instrument_key='+encodeURIComponent(c.instrument_key))]);
+draw('spotChart',results[0].candles,'#83b6ff');draw('optionChart',results[1].candles,'#55d6a2');
+const spotLast=results[0].candles[results[0].candles.length-1];
+if(spotLast){
+ const chain=await api('/api/chain/snapshot?trade_date='+d+'&timestamp='+encodeURIComponent(spotLast.timestamp)+'&expiry='+encodeURIComponent(c.expiry.slice(0,10)));
+ const z=chain.summary||{};
+ el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · ΔOI CE/PE '+(z.ce_oi_change??'n/a')+'/'+(z.pe_oi_change??'n/a')+' · CE/PE long-build '+(z.ce_long_buildup_contracts??0)+'/'+(z.pe_long_buildup_contracts??0)+' · stale >60s '+chain.stale_contracts_over_60s;
+ el('topCeOi').textContent=JSON.stringify(z.top_ce_oi_strikes||[],null,2);
+ el('topPeOi').textContent=JSON.stringify(z.top_pe_oi_strikes||[],null,2);
+ const pair=chain.contracts.filter(x=>Math.abs(Number(x.strike)-Number(c.strike))<0.01);
+ el('pairSummary').textContent=pair.length?pair.map(x=>x.option_type+' · LTP '+(x.close??'n/a')+' · OI '+(x.oi??'n/a')+' · ΔOI '+(x.oi_change??'n/a')+' · volume '+(x.volume??'n/a')+' · age '+Math.round(x.age_seconds)+'s').join(' | '):'No actual CE/PE pair candles at the selected minute for this strike.';
+}
+el('spotPrice').textContent=results[0].candles.length?Number(results[0].candles[results[0].candles.length-1].close).toFixed(2):'—';
+el('optionPrice').textContent=results[1].candles.length?Number(results[1].candles[results[1].candles.length-1].close).toFixed(2):'—'}catch(e){error(e)}}
+async function analyze(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/analyze?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value),s=d.signal;
+el('regime').textContent=s.regime;el('spotPrice').textContent=s.spot_price==null?'—':s.spot_price.toFixed(2);el('optionPrice').textContent=s.option_price==null?'—':s.option_price.toFixed(2);
+el('signal').className='signal '+(s.action==='NO_TRADE'?'no':'yes');el('signal').querySelector('.state').textContent=s.action.replace('_',' ');
+el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'All filters passed.'}catch(e){error(e)}}
+async function backtest(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/backtest/contract?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value);el('backtestResult').textContent=JSON.stringify(d,null,2)}catch(e){error(e)}}
+
+async function runWalkForward(){
+ try{
+  const trainMonths=Number(el('wfTrainMonths').value);
+  const testMonths=Number(el('wfTestMonths').value);
+  if(trainMonths<1||testMonths<1)throw new Error('Training and test months must be positive.');
+  const params=new URLSearchParams({
+   start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
+   option_type:el('side').value,train_months:String(trainMonths),test_months:String(testMonths),
+   step_months:String(testMonths),strike_offset:el('strikeOffset').value,lots:el('lots').value,
+   minimum_training_trades:el('wfMinTrades').value
+  });
+  const result=await api('/api/research/walk-forward?'+params.toString());
+  el('walkForwardResult').textContent=JSON.stringify({
+   mode:result.mode,range:result.start_date+' → '+result.end_date,
+   folds:result.folds,testedFolds:result.tested_folds,noTradeFolds:result.no_trade_folds,
+   outOfSampleTrades:result.out_of_sample_trades,winRatePct:result.out_of_sample_win_rate_pct,
+   netPnL:result.out_of_sample_net_pnl,profitFactor:result.out_of_sample_profit_factor,
+   maxDrawdown:result.out_of_sample_max_drawdown,foldResults:result.fold_results,
+   limitations:result.limitations
+  },null,2);
+ }catch(e){el('walkForwardResult').textContent=e.message;error(e)}
+}
+function applyPeriodPreset(){
+ const preset=el('periodPreset').value;
+ if(preset==='custom'||!availableDates.length)return;
+ const end=el('rangeEnd').value;
+ let endIndex=availableDates.indexOf(end);
+ if(endIndex<0){endIndex=availableDates.length-1;el('rangeEnd').value=availableDates[endIndex];}
+ const sessions=Number(preset);
+ const startIndex=Math.max(0,endIndex-sessions+1);
+ el('rangeStart').value=availableDates[startIndex];
+}
+async function runRange(){
+ try{
+  const params=new URLSearchParams({
+   start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
+   option_type:el('side').value,strike_offset:el('strikeOffset').value,
+   lots:el('lots').value,stop_loss_pct:el('stopPct').value,
+   min_option_premium:el('minOptionPremium').value,
+   breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value
+  });
+  const result=await api('/api/backtest/range?'+params.toString());
+  const summary={
+   status:result.status,range:result.start_date+' → '+result.end_date,
+   side:result.option_type,trades:result.trades_count,skippedDays:result.skipped_days,
+   winRatePct:result.win_rate_pct,grossPnL:result.gross_pnl,netPnL:result.net_pnl,
+   profitFactor:result.profit_factor,maxDrawdown:result.max_drawdown,
+   averageMFE:result.average_mfe_points,averageMAE:result.average_mae_points,
+   parameters:result.parameters,trades:result.trades,skipped:result.skipped,
+   rejectionCounts:result.rejection_counts,rejectedScenarios:result.rejected_scenarios,
+   limitations:result.limitations
+  };
+  el('rangeResult').textContent=JSON.stringify(summary,null,2);
+ }catch(e){el('rangeResult').textContent=e.message;error(e)}
+}
+async function runAuto(){
+ try{
+  const params=new URLSearchParams({
+   start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
+   option_type:el('autoSide').value,lots:el('lots').value,
+   stop_loss_pct:el('stopPct').value,
+   min_option_premium:el('minOptionPremium').value,breakeven_rsi:el('rsiBreakeven').value,
+   exit_rsi:el('rsiExit').value,opposite_rsi_block:'60'
+  });
+  const result=await api('/api/backtest/auto-range?'+params.toString());
+  el('autoResult').textContent=JSON.stringify({
+   mode:result.mode,range:result.start_date+' → '+result.end_date,side:result.option_type,
+   minOptionPremium:result.min_option_premium,scannedContracts:result.scanned_contracts,
+   eligibleContracts:result.eligible_contracts,trades:result.trades_count,skippedDays:result.skipped_days,
+   winRatePct:result.win_rate_pct,grossPnL:result.gross_pnl,netPnL:result.net_pnl,
+   profitFactor:result.profit_factor,maxDrawdown:result.max_drawdown,
+   rejectionCounts:result.rejection_counts,rejectedScenarios:result.rejected_scenarios,
+   tradesJournal:result.trades,skipped:result.skipped,
+   selectionRule:result.selection_rule,limitations:result.limitations
+  },null,2);
+ }catch(e){el('autoResult').textContent=e.message;error(e)}
+}
+el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);el('rangeRun').addEventListener('click',runRange);el('autoRun').addEventListener('click',runAuto);
+el('walkForwardRun').addEventListener('click',runWalkForward);
+el('periodPreset').addEventListener('change',applyPeriodPreset);
+el('rangeEnd').addEventListener('change',applyPeriodPreset);
+el('rangeStart').addEventListener('change',()=>{el('periodPreset').value='custom';});
+loadDates();
+</script></body></html>
