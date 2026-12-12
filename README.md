@@ -1,1 +1,62 @@
-# Agent-Testing
+# ASTRA — NIFTY Options Intelligence
+
+ASTRA is a research and paper-backtesting workbench for **NIFTY option buying only**. The first foundation includes a date-aware historical data explorer, an actual-candle-backed contract selector, indicators, a conservative no-trade-first filter, and a single-contract paper replay. It does not place live orders.
+
+## Historical data in this repository
+
+The current run summary describes data from 2025-11-26 through 2026-11-25, with 247 NIFTY spot trading dates and 4,080,650 option candles over 3,210 downloaded contracts. These are summary-file counts; raw dataset validation is still required.
+
+| File | Use |
+|---|---|
+| `historical_data/output_1m/NIFTY_spot_1m.csv` | NIFTY spot OHLCV, one minute (volume is zero in inspected sample) |
+| `historical_data/output_1m/NIFTY_fut_1m.csv` | Futures volume and session VWAP reference only |
+| `historical_data/output_1m/NIFTY_options_ATM10_1m.csv` | NIFTY option OHLCV/OI (Git LFS) |
+| `historical_data/output_1m/contract_manifest 1 min.csv` | Contract key, strike, CE/PE, expiry and lot-size metadata |
+| `historical_data/output_1m/daily_atm_mapping 1 min.csv` | Date-wise ATM/strike mapping and expected contract counts |
+
+The strike selector queries the actual option candle source for the selected date, groups real rows by instrument key and joins them to the manifest. A contract is not shown merely because the daily mapping expected it.
+
+## Run locally on Windows
+
+Install Python 3.12, Git and Git LFS. From the repository root, run these commands in PowerShell:
+
+1. `py -3.12 -m venv .venv`
+2. `.\\.venv\\Scripts\\Activate.ps1`
+3. `python -m pip install -r requirements.txt`
+4. `git lfs pull`
+5. `python -m uvicorn astra.api:app --host 127.0.0.1 --port 8000 --reload`
+
+Open `http://127.0.0.1:8000` in your browser.
+
+### Build a local options index
+
+The options CSV is large. For faster repeated queries, run `python scripts/build_option_index.py` once. This converts the CSV to a compressed local Parquet file. The cache is ignored by Git and stays on your machine. Remove `data/cache/options_parquet` to rebuild. ASTRA can query the CSV directly when no Parquet cache exists. Set `ASTRA_DATA_DIR` when the historical CSV files are stored outside the repository.
+
+## Initial analysis filters
+
+The first signal filter checks NIFTY EMA 5/20 direction, a basis-adjusted futures VWAP proxy, a close outside the previous 20-candle high/low, 1-minute and completed 5-minute RSI, selected-option EMA/RSI momentum, relative volume and positive OI change. A sideways/weak-trend regime blocks entries. Missing checks result in `NO_TRADE`.
+
+The NIFTY spot index CSV reports zero volume in the inspected sample, so its own volume-weighted VWAP is unavailable. The current implementation derives a **spot-equivalent VWAP proxy** by adjusting nearest-expiry futures session VWAP by the same-timestamp spot/futures basis. Futures are used only as an analytical input, never as a tradable ASTRA instrument. This proxy must be independently validated before relying on it in strategy research.
+
+The supplied candle files do not contain historical bid/ask, IV or option Greeks. These fields are labelled unavailable and are not fabricated.
+
+## Backtest scope and limitations
+
+The first replay endpoint is a single-contract, one-day mechanical smoke test with configurable percentage stop/target and an option RSI exit. It is **not** the complete ASTRA strategy backtester and does not establish a profitable edge. Brokerage, statutory charges, taxes and slippage are not included. A later phase must implement full intraday multi-day replay, complete entry/exit rules, lot-size-aware P&L, realistic costs, trade logs, MFE/MAE and walk-forward validation.
+
+NIFTY futures, stock options and equity instruments are not tradable through this first release. Live order routing is hard-disabled. Research/paper mode only.
+
+## API
+
+- `GET /api/health`
+- `GET /api/dates`
+- `GET /api/strikes?trade_date=YYYY-MM-DD&option_type=CE|PE`
+- `GET /api/candles/spot?trade_date=YYYY-MM-DD`
+- `GET /api/candles/option?trade_date=YYYY-MM-DD&instrument_key=...`
+- `GET /api/analyze?trade_date=YYYY-MM-DD&instrument_key=...&side=CE|PE`
+- `GET /api/backtest/contract?trade_date=...&instrument_key=...&side=CE|PE`
+- `GET /api/capabilities`
+
+## Tests
+
+Run `python -m compileall -q astra scripts` and `python -m pytest -q`.
