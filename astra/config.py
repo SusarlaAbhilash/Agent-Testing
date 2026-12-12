@@ -12,6 +12,7 @@ MANIFEST_FILE = DATA_ROOT / "contract_manifest 1 min.csv"
 DAILY_MAPPING_FILE = DATA_ROOT / "daily_atm_mapping 1 min.csv"
 OPTIONS_PARQUET_DIR = CACHE_ROOT / "options_parquet"
 OPTIONS_PARQUET_GLOB = str(OPTIONS_PARQUET_DIR / "**" / "*.parquet")
+OPTIONS_INDEX_MANIFEST = OPTIONS_PARQUET_DIR / "_index_manifest.json"
 LIVE_ORDER_ROUTING_ENABLED = False
 
 def is_git_lfs_pointer(path: Path) -> bool:
