@@ -255,3 +255,19 @@ def test_rsi_50_cross_on_first_held_candle_moves_stop_to_cost():
     assert trade["breakeven_time"] == data.loc[2, "timestamp"]
     assert trade["exit_reason"] == "BREAKEVEN_STOP"
     assert trade["exit_fills"][-1]["price"] == 100
+
+
+def test_single_contract_rejection_journal_records_next_open_below_130():
+    from astra.backtest import collect_rejected_scenarios
+
+    data = frame([
+        {"buy_signal": False, "option_open": 150, "option_close": 150, "option_high": 151, "option_low": 149, "option_rsi": 25},
+        {"buy_signal": True, "option_open": 150, "option_close": 151, "option_high": 152, "option_low": 149, "option_rsi": 30},
+        {"buy_signal": False, "option_open": 125, "option_close": 126, "option_high": 128, "option_low": 124, "option_rsi": 35},
+    ])
+    scenarios = collect_rejected_scenarios(
+        data, side="PE", strike=25000, expiry="2026-05-28", min_option_premium=130,
+    )
+    assert any(item["reason_code"] == "ENTRY_OPEN_BELOW_PREMIUM_FLOOR" for item in scenarios)
+    rejected = next(item for item in scenarios if item["reason_code"] == "ENTRY_OPEN_BELOW_PREMIUM_FLOOR")
+    assert rejected["option_premium"] == 125
