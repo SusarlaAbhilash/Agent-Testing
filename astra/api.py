@@ -152,10 +152,6 @@ def contract_backtest(
     side: Literal["CE", "PE"] = Query(...),
     lots: int = Query(2, ge=1, le=10),
     stop_loss_pct: float = Query(20, gt=0, le=80),
-    first_target_points: float = Query(10, gt=0, le=500),
-    second_target_points: float = Query(20, gt=0, le=1000),
-    trail_step_points: float = Query(5, gt=0, le=500),
-    trail_after_second_target: bool = Query(True),
     min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
@@ -190,8 +186,6 @@ def contract_backtest(
         )
         trade = simulate_trade(
             scan, lots=lots, lot_size=int(lot_size), stop_loss_pct=stop_loss_pct,
-            first_target_points=first_target_points, second_target_points=second_target_points,
-            trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
             min_entry_premium=min_option_premium, breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
         )
     except ValueError as exc:
@@ -223,10 +217,6 @@ def range_backtest(
     option_type: Literal["CE", "PE"] = Query(...),
     strike_offset: int = Query(0, ge=-10, le=10), lots: int = Query(2, ge=1, le=10),
     stop_loss_pct: float = Query(20, gt=0, le=80),
-    first_target_points: float = Query(10, gt=0, le=500),
-    second_target_points: float = Query(20, gt=0, le=1000),
-    trail_step_points: float = Query(5, gt=0, le=500),
-    trail_after_second_target: bool = Query(True),
     slippage_points_per_side: float = Query(0, ge=0, le=100),
     charges_per_lot_round_trip: float = Query(0, ge=0, le=100000),
     min_option_premium: float = Query(130, ge=0, le=10000),
@@ -239,8 +229,6 @@ def range_backtest(
         return run_date_range_backtest(
             catalog, start_date=start_date, end_date=end_date, option_type=option_type,
             strike_offset=strike_offset, lots=lots, stop_loss_pct=stop_loss_pct,
-            first_target_points=first_target_points, second_target_points=second_target_points,
-            trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
             slippage_points_per_side=slippage_points_per_side,
             charges_per_lot_round_trip=charges_per_lot_round_trip,
             min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
@@ -257,10 +245,6 @@ def automatic_range_backtest(
     option_type: Literal["CE", "PE", "BOTH"] = Query("BOTH"),
     lots: int = Query(2, ge=1, le=10),
     stop_loss_pct: float = Query(20, gt=0, le=80),
-    first_target_points: float = Query(10, gt=0, le=500),
-    second_target_points: float = Query(20, gt=0, le=1000),
-    trail_step_points: float = Query(5, gt=0, le=500),
-    trail_after_second_target: bool = Query(True),
     min_option_premium: float = Query(130, ge=0, le=10000),
     opposite_rsi_block: float = Query(60, gt=0, le=100),
     breakeven_rsi: float = Query(50, gt=0, le=99),
@@ -273,8 +257,6 @@ def automatic_range_backtest(
         return run_automatic_date_range_backtest(
             catalog, start_date=start_date, end_date=end_date, option_type=option_type,
             lots=lots, stop_loss_pct=stop_loss_pct,
-            first_target_points=first_target_points, second_target_points=second_target_points,
-            trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
             min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
             breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
             slippage_points_per_side=slippage_points_per_side,
@@ -313,6 +295,6 @@ def walk_forward_research(
 def capabilities():
     return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
         "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract and date-range paper backtests", "RSI 30 reclaim entry trigger", "RSI 50 cost-to-cost stop management", "RSI 60 remaining-position exit", "same-strike CE/PE opposite RSI veto", "automatic mapped-strike scanner and rejection journal", "minimum option premium filter", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
+        "single-contract and date-range paper backtests", "RSI 30 reclaim entry trigger", "RSI 50 cost-to-cost stop management", "RSI 60 full-position exit", "same-strike CE/PE opposite RSI veto", "automatic mapped-strike scanner and rejection journal", "minimum option premium filter", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
         "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
         "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}

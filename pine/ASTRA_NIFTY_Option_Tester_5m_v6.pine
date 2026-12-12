@@ -22,10 +22,6 @@ string optionSide = input.string("CE", "Option chart side", options = ["CE", "PE
 int lots = input.int(2, "Lots", minval = 1, maxval = 20)
 int lotSize = input.int(65, "Units per lot", minval = 1)
 float stopLossPct = input.float(20.0, "Initial premium stop (%)", minval = 0.1, maxval = 80, step = 0.5)
-float target1Points = input.float(10.0, "First target (option points)", minval = 0.05)
-float target2Points = input.float(20.0, "Runner activation / target (points)", minval = 0.10)
-float trailStepPoints = input.float(5.0, "Runner trail step (points)", minval = 0.05)
-bool trailRunner = input.bool(true, "Trail runner after second target")
 bool useBreakout = input.bool(true, "Require NIFTY 20-bar breakout")
 int breakoutLength = input.int(20, "Breakout lookback (1m bars)", minval = 5, maxval = 100)
 float minRelativeVolume = input.float(1.10, "Minimum option relative volume", minval = 0.1, step = 0.05)
@@ -104,78 +100,35 @@ string noTradeReason = not chartOk ? "Use a 5-minute option chart" :
      not optionPremiumOk ? "Option premium is below minimum" :
      not optionVolumeOk ? "Option relative-volume confirmation missing" : "No complete entry"
 
-// Position and scaled-exit state.
+// One full position: initial protective stop, then cost-to-cost at RSI 50.
 int totalQuantity = lots * lotSize
-int firstExitQuantity = lots > 1 ? lotSize : totalQuantity
-int runnerQuantity = math.max(totalQuantity - firstExitQuantity, 0)
 var float initialStop = na
-var float runnerStop = na
-var float peakSinceEntry = na
-var bool runnerTrailActive = false
-var bool firstTargetComplete = false
 var int observedOpenTrades = 0
 
 bool flatNow = strategy.position_size == 0
 
-// Detect a new open trade by the open-trade count. This also works when
-// calc_on_order_fills recalculates several times inside the same chart bar.
+// Set the initial protective stop as soon as the entry is filled.
 if strategy.opentrades > observedOpenTrades
     initialStop := strategy.position_avg_price * (1 - stopLossPct / 100)
-    runnerStop := initialStop
-    peakSinceEntry := high
-    runnerTrailActive := false
-    firstTargetComplete := false
 observedOpenTrades := strategy.opentrades
-
-if strategy.position_size > 0 and strategy.position_size < totalQuantity
-    firstTargetComplete := true
 
 if strategy.position_size > 0
     float entryPrice = strategy.position_avg_price
-    float target1 = entryPrice + target1Points
-    float target2 = entryPrice + target2Points
 
-    // RSI reaching 50 after the RSI-30 entry moves the remaining position to cost.
-    // The updated stop is submitted after this bar and is active on the next bar.
+    // RSI reaching 50 moves the stop for the entire open quantity to entry.
+    // The close-confirmed stop update is active from the following candle.
     if optionRsi >= optionRsiBreakeven
         initialStop := math.max(nz(initialStop, entryPrice), entryPrice)
-        runnerStop := math.max(nz(runnerStop, entryPrice), entryPrice)
 
-    // After +20 points, the runner is protected by a five-point ratchet.
-    if trailRunner and runnerQuantity > 0 and high >= target2
-        runnerTrailActive := true
-        peakSinceEntry := math.max(nz(peakSinceEntry, high), high)
-        int trailSteps = int(math.floor(math.max(peakSinceEntry - target2, 0) / trailStepPoints))
-        float ratchetStop = target2 - trailStepPoints + trailSteps * trailStepPoints
-        runnerStop := math.max(nz(runnerStop, entryPrice), ratchetStop)
+    strategy.exit("OPTION_STOP", from_entry = "NIFTY_OPTION_BUY", stop = initialStop,
+         comment_loss = initialStop >= entryPrice ? "Breakeven stop" : "Initial stop")
 
-    // First unit: +10 point partial exit. If only one lot is selected,
-    // that lot is the first unit and the runner quantity is zero.
-    if not firstTargetComplete
-        strategy.exit("TARGET_1", from_entry = "NIFTY_OPTION_BUY",
-             qty = firstExitQuantity, limit = target1, stop = initialStop,
-             comment_profit = "T1 + points", comment_loss = "Initial / breakeven stop")
-
-    if runnerQuantity > 0
-        if trailRunner
-            strategy.exit("RUNNER_TRAIL", from_entry = "NIFTY_OPTION_BUY",
-                 qty = runnerQuantity, stop = runnerStop,
-                 comment_loss = "Runner trailing stop")
-        else
-            strategy.exit("TARGET_2", from_entry = "NIFTY_OPTION_BUY",
-                 qty = runnerQuantity, limit = target2, stop = runnerStop,
-                 comment_profit = "T2 + points", comment_loss = "Runner stop")
-
-    // Exit the remaining quantity when the option premium RSI reaches 60.
+    // RSI 60 is the only indicator-based exit for the full position.
     if optionRsi >= optionRsiExit
-        strategy.close("NIFTY_OPTION_BUY", comment = "Option RSI 60 exit")
+        strategy.close("NIFTY_OPTION_BUY", comment = "Option RSI 60 exit", immediately = true)
 
 if flatNow
     initialStop := na
-    runnerStop := na
-    peakSinceEntry := na
-    runnerTrailActive := false
-    firstTargetComplete := false
     observedOpenTrades := strategy.opentrades
 
 if longSignal and strategy.position_size == 0
@@ -185,7 +138,6 @@ if longSignal and strategy.position_size == 0
 // Visual output and alerts.
 plot(optionEma9, "Option EMA 9", color = color.aqua)
 plot(strategy.position_size > 0 ? initialStop : na, "Initial / breakeven stop", color = color.red, style = plot.style_linebr)
-plot(strategy.position_size > 0 and runnerQuantity > 0 ? runnerStop : na, "Runner trailing stop", color = color.orange, style = plot.style_linebr)
 plotshape(longSignal, title = "ASTRA BUY", style = shape.labelup, location = location.belowbar,
      color = color.new(color.green, 0), text = "BUY", textcolor = color.white, size = size.tiny)
 

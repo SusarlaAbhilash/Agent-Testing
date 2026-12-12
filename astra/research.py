@@ -9,12 +9,9 @@ from .backtest import run_date_range_backtest
 
 
 DEFAULT_CANDIDATES = [
-    {"stop_loss_pct": 15.0, "first_target_points": 10.0, "second_target_points": 20.0, "trail_step_points": 5.0},
-    {"stop_loss_pct": 20.0, "first_target_points": 10.0, "second_target_points": 20.0, "trail_step_points": 5.0},
-    {"stop_loss_pct": 25.0, "first_target_points": 10.0, "second_target_points": 20.0, "trail_step_points": 5.0},
-    {"stop_loss_pct": 20.0, "first_target_points": 8.0, "second_target_points": 18.0, "trail_step_points": 5.0},
-    {"stop_loss_pct": 20.0, "first_target_points": 12.0, "second_target_points": 25.0, "trail_step_points": 5.0},
-    {"stop_loss_pct": 20.0, "first_target_points": 10.0, "second_target_points": 20.0, "trail_step_points": 7.5},
+    {"stop_loss_pct": 15.0},
+    {"stop_loss_pct": 20.0},
+    {"stop_loss_pct": 25.0},
 ]
 
 
@@ -52,7 +49,7 @@ def run_walk_forward(
     charges_per_lot_round_trip: float = 0.0,
     candidates: list[dict] | None = None,
 ) -> dict:
-    """Rolling out-of-sample parameter selection with no future-window data leakage."""
+    """Rolling out-of-sample initial-stop selection with no future-window data leakage."""
     if start_date > end_date:
         raise ValueError("start_date must be on or before end_date")
     if train_months < 1 or test_months < 1 or step_months < test_months:
@@ -87,10 +84,6 @@ def run_walk_forward(
                 strike_offset=strike_offset,
                 lots=lots,
                 stop_loss_pct=float(candidate["stop_loss_pct"]),
-                first_target_points=float(candidate["first_target_points"]),
-                second_target_points=float(candidate["second_target_points"]),
-                trail_step_points=float(candidate["trail_step_points"]),
-                trail_after_second_target=True,
                 slippage_points_per_side=slippage_points_per_side,
                 charges_per_lot_round_trip=charges_per_lot_round_trip,
             )
@@ -123,10 +116,6 @@ def run_walk_forward(
                 strike_offset=strike_offset,
                 lots=lots,
                 stop_loss_pct=float(selected["parameters"]["stop_loss_pct"]),
-                first_target_points=float(selected["parameters"]["first_target_points"]),
-                second_target_points=float(selected["parameters"]["second_target_points"]),
-                trail_step_points=float(selected["parameters"]["trail_step_points"]),
-                trail_after_second_target=True,
                 slippage_points_per_side=slippage_points_per_side,
                 charges_per_lot_round_trip=charges_per_lot_round_trip,
             )

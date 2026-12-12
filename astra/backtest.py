@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date
-from math import floor
 
 import numpy as np
 import pandas as pd
@@ -217,23 +216,17 @@ def simulate_trade(
     lots: int,
     lot_size: int,
     stop_loss_pct: float = 20.0,
-    first_target_points: float = 10.0,
-    second_target_points: float = 20.0,
-    trail_step_points: float = 5.0,
-    trail_after_second_target: bool = True,
     slippage_points_per_side: float = 0.0,
     charges_per_lot_round_trip: float = 0.0,
     breakeven_rsi: float = 50.0,
     exit_rsi: float = 60.0,
     min_entry_premium: float = 0.0,
 ) -> dict | None:
-    """Two-stage option-buy replay; RSI 50 moves stop to cost, RSI 60 exits."""
+    """One-position option-buy replay: initial stop, RSI-50 cost stop, RSI-60 exit."""
     if frame.empty or not frame["buy_signal"].any():
         return None
     if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
         raise ValueError("lots, lot_size and stop_loss_pct must be positive")
-    if first_target_points <= 0 or second_target_points <= first_target_points or trail_step_points <= 0:
-        raise ValueError("Invalid target or trailing-step parameters")
     if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0 or min_entry_premium < 0:
         raise ValueError("Slippage, charges and premium floor cannot be negative")
     if not 0 < breakeven_rsi < exit_rsi <= 100:
@@ -250,12 +243,8 @@ def simulate_trade(
         return None
 
     stop = entry * (1 - stop_loss_pct / 100)
-    target1, target2 = entry + first_target_points, entry + second_target_points
-    remaining, closed = lots, 0
-    points_lots = 0.0
+    remaining = lots
     fills = []
-    first_target_hit = False
-    trailing_active = False
     breakeven_triggered = False
     breakeven_time = None
     exit_idx = len(frame) - 1
@@ -263,66 +252,37 @@ def simulate_trade(
 
     for idx in range(entry_idx, len(frame)):
         row = frame.loc[idx]
-        high, low, close = float(row["option_high"]), float(row["option_low"]), float(row["option_close"])
+        low = float(row["option_low"])
+        close = float(row["option_close"])
 
-        # Stops known before this candle are checked first; OHLC cannot reveal intrabar order.
+        # A stop established before this candle is checked first. A stop moved
+        # to entry after an RSI-50 close is active from the following candle.
         if remaining and low <= stop:
             fill = stop - slippage_points_per_side
-            points_lots += (fill - entry) * remaining
-            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
-                          "reason": "TRAILING_STOP" if trailing_active else
-                                    "BREAKEVEN_STOP" if breakeven_triggered and stop >= entry else "STOP_LOSS"})
-            closed += remaining
-            remaining, exit_idx = 0, idx
-            final_reason = fills[-1]["reason"]
+            reason = "BREAKEVEN_STOP" if breakeven_triggered and stop >= entry else "STOP_LOSS"
+            fills.append({
+                "timestamp": str(row["timestamp"]), "price": fill,
+                "lots": remaining, "reason": reason,
+            })
+            remaining = 0
+            exit_idx = idx
+            final_reason = reason
             break
-
-        if remaining and not first_target_hit and high >= target1:
-            take = 1 if lots > 1 else remaining
-            fill = target1 - slippage_points_per_side
-            points_lots += (fill - entry) * take
-            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": take, "reason": "TARGET_1"})
-            closed += take
-            remaining -= take
-            first_target_hit = True
-            # T1 is only a partial profit. It does not move the stop to cost.
-            if remaining == 0:
-                exit_idx, final_reason = idx, "TARGET_1"
-                break
-
-        if remaining and first_target_hit and high >= target2:
-            if not trail_after_second_target:
-                fill = target2 - slippage_points_per_side
-                points_lots += (fill - entry) * remaining
-                fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
-                              "reason": "TARGET_2"})
-                closed += remaining
-                remaining, exit_idx, final_reason = 0, idx, "TARGET_2"
-                break
-            trailing_active = True
-            extension_steps = max(0, floor((high - target2) / trail_step_points))
-            # A newly ratcheted stop is active from the next candle.
-            stop = max(stop, target2 - trail_step_points + extension_steps * trail_step_points)
 
         option_rsi = pd.to_numeric(pd.Series([row.get("option_rsi")]), errors="coerce").iloc[0]
         if remaining and pd.notna(option_rsi) and float(option_rsi) >= exit_rsi:
             fill = close - slippage_points_per_side
-            points_lots += (fill - entry) * remaining
-            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
-                          "reason": f"RSI_{int(exit_rsi)}_EXIT"})
-            closed += remaining
-            remaining, exit_idx, final_reason = 0, idx, f"RSI_{int(exit_rsi)}_EXIT"
+            fills.append({
+                "timestamp": str(row["timestamp"]), "price": fill,
+                "lots": remaining, "reason": f"RSI_{int(exit_rsi)}_EXIT",
+            })
+            remaining = 0
+            exit_idx = idx
+            final_reason = f"RSI_{int(exit_rsi)}_EXIT"
             break
 
-        # RSI breakeven is triggered by a post-entry cross from below the level.
-        # The stop is moved after this candle and is active from the next candle.
-        # The previous row is the completed signal candle for the entry bar,
-        # so a 50-cross on the first held candle must also move the stop to cost.
-        previous_rsi = pd.to_numeric(
-            pd.Series([frame.loc[idx - 1, "option_rsi"]]), errors="coerce"
-        ).iloc[0]
-        if (remaining and not breakeven_triggered and pd.notna(previous_rsi)
-                and pd.notna(option_rsi) and float(previous_rsi) < breakeven_rsi <= float(option_rsi)):
+        # Reaching/touching RSI 50 moves the stop for the full quantity to entry.
+        if remaining and not breakeven_triggered and pd.notna(option_rsi) and float(option_rsi) >= breakeven_rsi:
             stop = max(stop, entry)
             breakeven_triggered = True
             breakeven_time = str(row["timestamp"])
@@ -330,14 +290,15 @@ def simulate_trade(
     if remaining:
         row = frame.loc[exit_idx]
         fill = float(row["option_close"]) - slippage_points_per_side
-        points_lots += (fill - entry) * remaining
-        fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
-                      "reason": "SESSION_END"})
-        closed += remaining
+        fills.append({
+            "timestamp": str(row["timestamp"]), "price": fill,
+            "lots": remaining, "reason": "SESSION_END",
+        })
 
     held = frame.loc[entry_idx:exit_idx]
     mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry)
     mae = max(0.0, float(entry - pd.to_numeric(held["option_low"], errors="coerce").min()))
+    points_lots = sum((float(fill["price"]) - entry) * int(fill["lots"]) for fill in fills)
     gross = points_lots * lot_size
     charges = lots * charges_per_lot_round_trip
     return {
@@ -352,6 +313,7 @@ def simulate_trade(
         "lots": lots,
         "lot_size": lot_size,
         "quantity": lots * lot_size,
+        "stop_loss_pct": stop_loss_pct,
         "breakeven_rsi": breakeven_rsi,
         "exit_rsi": exit_rsi,
         "breakeven_triggered": breakeven_triggered,
@@ -363,10 +325,8 @@ def simulate_trade(
         "gross_pnl": round(gross, 2),
         "charges": round(charges, 2),
         "net_pnl": round(gross - charges, 2),
-        "closed_lots": closed,
-        "trailing_activated": trailing_active,
+        "closed_lots": lots,
     }
-
 
 def _iso_date(value) -> str | None:
     parsed = pd.to_datetime(value, errors="coerce")
@@ -375,14 +335,12 @@ def _iso_date(value) -> str | None:
 
 def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option_type: str,
                             strike_offset: int = 0, lots: int = 2, stop_loss_pct: float = 20.0,
-                            first_target_points: float = 10.0, second_target_points: float = 20.0,
-                            trail_step_points: float = 5.0, trail_after_second_target: bool = True,
                             slippage_points_per_side: float = 0.0,
                             charges_per_lot_round_trip: float = 0.0,
                             min_option_premium: float = 130.0,
                             opposite_rsi_block: float = 60.0,
                             breakeven_rsi: float = 50.0,
-                            exit_rsi: float = 60.0) -> dict:
+                            exit_rsi: float = 60.0) -> dict
     if start_date > end_date:
         raise ValueError("start_date must be on or before end_date")
     mapping = catalog.mapping.copy()
@@ -470,8 +428,6 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
             skipped.append({"trade_date": day, "reason": "Manifest has no valid lot size.", "instrument_key": contract["instrument_key"]})
             continue
         trade = simulate_trade(scan, lots=lots, lot_size=lot_size, stop_loss_pct=stop_loss_pct,
-                               first_target_points=first_target_points, second_target_points=second_target_points,
-                               trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
                                slippage_points_per_side=slippage_points_per_side,
                                charges_per_lot_round_trip=charges_per_lot_round_trip,
                                breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
@@ -517,9 +473,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "max_drawdown": round(float(dd.min()), 2) if not dd.empty else 0.0,
         "average_mfe_points": round(float(np.mean([t["mfe_points"] for t in trades])), 3) if trades else 0.0,
         "average_mae_points": round(float(np.mean([t["mae_points"] for t in trades])), 3) if trades else 0.0,
-        "parameters": {"lots": lots, "stop_loss_pct": stop_loss_pct, "first_target_points": first_target_points,
-                       "second_target_points": second_target_points, "trail_step_points": trail_step_points,
-                       "trail_after_second_target": trail_after_second_target,
+        "parameters": {"lots": lots, "stop_loss_pct": stop_loss_pct,
                        "slippage_points_per_side": slippage_points_per_side,
                        "charges_per_lot_round_trip": charges_per_lot_round_trip,
                        "min_option_premium": min_option_premium,
@@ -529,7 +483,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         "rejection_counts": rejection_counts, "rejected_scenarios": rejected_scenarios,
         "limitations": [
             "One trade maximum per trading day; the first complete signal is taken.",
-            "Minute OHLC cannot establish intrabar event ordering; when stop and target both touch, stop is assumed first.",
+            "Minute OHLC cannot establish intrabar event ordering; an existing protective stop is checked before the RSI-60 close exit.",
             "Charges and slippage are zero unless entered. Statutory levies are not automatically inferred.",
             "Historical option bid/ask, IV and Greeks are absent from the supplied candle files.",
             "This is a research replay, not evidence of future profitability.",
@@ -545,10 +499,6 @@ def run_automatic_date_range_backtest(
     option_type: str = "BOTH",
     lots: int = 2,
     stop_loss_pct: float = 20.0,
-    first_target_points: float = 10.0,
-    second_target_points: float = 20.0,
-    trail_step_points: float = 5.0,
-    trail_after_second_target: bool = True,
     min_option_premium: float = 130.0,
     opposite_rsi_block: float = 60.0,
     breakeven_rsi: float = 50.0,
@@ -556,7 +506,7 @@ def run_automatic_date_range_backtest(
     slippage_points_per_side: float = 0.0,
     charges_per_lot_round_trip: float = 0.0,
     max_rejection_samples: int = 500,
-) -> dict:
+) -> dict
     """Scan all mapped, actual-candle strikes and choose at most one eligible entry per day."""
     if start_date > end_date:
         raise ValueError("start_date must be on or before end_date")
@@ -773,9 +723,7 @@ def run_automatic_date_range_backtest(
 
             trade = simulate_trade(
                 scan, lots=lots, lot_size=int(contract["lot_size"] or 0),
-                stop_loss_pct=stop_loss_pct, first_target_points=first_target_points,
-                second_target_points=second_target_points, trail_step_points=trail_step_points,
-                trail_after_second_target=trail_after_second_target,
+                stop_loss_pct=stop_loss_pct,
                 slippage_points_per_side=slippage_points_per_side,
                 charges_per_lot_round_trip=charges_per_lot_round_trip,
                 breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
@@ -837,9 +785,7 @@ def run_automatic_date_range_backtest(
         "rejection_counts": rejection_counts, "rejected_scenarios": rejection_samples,
         "rejected_scenarios_truncated": sum(rejection_counts.values()) > len(rejection_samples),
         "parameters": {
-            "lots": lots, "stop_loss_pct": stop_loss_pct, "first_target_points": first_target_points,
-            "second_target_points": second_target_points, "trail_step_points": trail_step_points,
-            "trail_after_second_target": trail_after_second_target,
+            "lots": lots, "stop_loss_pct": stop_loss_pct,
             "slippage_points_per_side": slippage_points_per_side,
             "charges_per_lot_round_trip": charges_per_lot_round_trip,
         },
@@ -848,7 +794,7 @@ def run_automatic_date_range_backtest(
             "The ₹130 threshold is applied to the selected option premium at the next-candle entry open; it is not the underlying NIFTY strike price.",
             "A PE RSI-30 reclaim is rejected when the same-strike CE RSI is at/above 60; the symmetric CE/PE veto is also applied.",
             "Historical bid/ask, IV and Greeks are unavailable in the supplied candle files.",
-            "One-minute OHLC cannot identify intrabar event order; stop is checked before target.",
+            "One-minute OHLC cannot identify intrabar event order; an existing protective stop is checked before the RSI-60 close exit.",
             "Only one selected trade per trading day is included in P&L; every collected rejection is separately journaled.",
             "Charges and slippage are zero unless configured.",
         ],

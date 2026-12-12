@@ -12,37 +12,24 @@ def frame(rows):
     return data
 
 
-def test_two_lot_scale_out_books_one_at_ten_and_one_at_twenty():
+def test_no_price_target_closes_position_before_rsi_exit():
     data = frame([
-        {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
-        {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
-        {"buy_signal": False, "option_open": 100, "option_close": 110, "option_high": 111, "option_low": 99, "option_rsi": 40},
-        {"buy_signal": False, "option_open": 110, "option_close": 120, "option_high": 121, "option_low": 110, "option_rsi": 45},
+        {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 30},
+        {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 35},
+        {"buy_signal": False, "option_open": 100, "option_close": 135, "option_high": 150, "option_low": 99, "option_rsi": 45},
+        {"buy_signal": False, "option_open": 135, "option_close": 140, "option_high": 160, "option_low": 130, "option_rsi": 55},
+        {"buy_signal": False, "option_open": 140, "option_close": 145, "option_high": 165, "option_low": 139, "option_rsi": 60},
     ])
-    trade = simulate_trade(data, lots=2, lot_size=65, trail_after_second_target=False)
-    assert [fill["reason"] for fill in trade["exit_fills"]] == ["TARGET_1", "TARGET_2"]
-    assert [fill["lots"] for fill in trade["exit_fills"]] == [1, 1]
-    assert trade["gross_pnl"] == 1950
-    assert trade["mfe_points"] == 21
-    assert trade["mae_points"] == 1
+    trade = simulate_trade(data, lots=2, lot_size=65)
+    assert trade["exit_reason"] == "RSI_60_EXIT"
+    assert trade["exit_fills"] == [{
+        "timestamp": data.loc[4, "timestamp"], "price": 145.0,
+        "lots": 2, "reason": "RSI_60_EXIT",
+    }]
+    assert trade["closed_lots"] == 2
 
 
-def test_trailing_runner_uses_five_point_ratchets():
-    data = frame([
-        {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
-        {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
-        {"buy_signal": False, "option_open": 100, "option_close": 110, "option_high": 111, "option_low": 109, "option_rsi": 45},
-        {"buy_signal": False, "option_open": 110, "option_close": 125, "option_high": 126, "option_low": 115, "option_rsi": 55},
-        {"buy_signal": False, "option_open": 125, "option_close": 120, "option_high": 123, "option_low": 120, "option_rsi": 55},
-    ])
-    trade = simulate_trade(data, lots=2, lot_size=65, trail_after_second_target=True)
-    assert trade["trailing_activated"] is True
-    assert trade["exit_reason"] == "TRAILING_STOP"
-    assert trade["exit_fills"][-1]["price"] == 120
-    assert trade["gross_pnl"] == 1950
-
-
-def test_stop_precedes_target_on_ambiguous_minute_bar():
+def test_initial_stop_remains_until_rsi_50_moves_it_to_cost():
     data = frame([
         {"buy_signal": False, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
         {"buy_signal": True, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 55},
@@ -126,7 +113,7 @@ def test_backtest_enters_on_next_bar_open_not_signal_bar_close():
         {"buy_signal": False, "option_open": 103, "option_close": 105, "option_high": 110, "option_low": 102, "option_rsi": 60},
         {"buy_signal": False, "option_open": 110, "option_close": 120, "option_high": 121, "option_low": 110, "option_rsi": 60},
     ])
-    trade = simulate_trade(data, lots=1, lot_size=65, trail_after_second_target=False)
+    trade = simulate_trade(data, lots=1, lot_size=65, )
     assert trade["signal_bar_time"] == data.loc[1, "timestamp"]
     assert trade["signal_time"] == (pd.to_datetime(data.loc[1, "timestamp"], utc=True) + pd.Timedelta(minutes=1)).isoformat()
     assert trade["entry_time"] == data.loc[2, "timestamp"]
@@ -142,12 +129,14 @@ def test_rsi_50_cross_moves_stop_to_cost_for_remaining_lot():
         {"buy_signal": False, "option_open": 100, "option_close": 101, "option_high": 102, "option_low": 99, "option_rsi": 50},
         {"buy_signal": False, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 48},
     ])
-    trade = simulate_trade(data, lots=1, lot_size=65, first_target_points=100, second_target_points=200)
+    trade = simulate_trade(data, lots=2, lot_size=65, )
     assert trade is not None
     assert trade["breakeven_triggered"] is True
     assert trade["breakeven_time"] == data.loc[3, "timestamp"]
     assert trade["exit_reason"] == "BREAKEVEN_STOP"
     assert trade["exit_fills"][-1]["price"] == 100
+    assert trade["exit_fills"][-1]["lots"] == 2
+    assert trade["closed_lots"] == 2
     assert trade["gross_pnl"] == 0
 
 
@@ -158,25 +147,13 @@ def test_rsi_60_exits_remaining_quantity_at_close():
         {"buy_signal": False, "option_open": 100, "option_close": 105, "option_high": 110, "option_low": 99, "option_rsi": 45},
         {"buy_signal": False, "option_open": 105, "option_close": 112, "option_high": 113, "option_low": 104, "option_rsi": 60},
     ])
-    trade = simulate_trade(data, lots=2, lot_size=65, first_target_points=10, second_target_points=100)
+    trade = simulate_trade(data, lots=2, lot_size=65, )
     assert trade is not None
     assert trade["exit_reason"] == "RSI_60_EXIT"
-    assert [fill["reason"] for fill in trade["exit_fills"]] == ["TARGET_1", "RSI_60_EXIT"]
-    assert trade["exit_fills"][-1]["price"] == 112
-
-
-def test_first_target_alone_does_not_move_remaining_stop_to_cost():
-    data = frame([
-        {"buy_signal": False, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 30},
-        {"buy_signal": True, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 35},
-        {"buy_signal": False, "option_open": 100, "option_close": 110, "option_high": 111, "option_low": 99, "option_rsi": 40},
-        {"buy_signal": False, "option_open": 100, "option_close": 90, "option_high": 101, "option_low": 79, "option_rsi": 45},
-    ])
-    trade = simulate_trade(data, lots=2, lot_size=65, first_target_points=10, second_target_points=100)
-    assert trade is not None
-    assert trade["exit_reason"] == "STOP_LOSS"
-    assert trade["exit_fills"][0]["reason"] == "TARGET_1"
-    assert trade["exit_fills"][-1]["price"] == 80
+    assert len(trade["exit_fills"]) == 1
+    assert trade["exit_fills"][0]["reason"] == "RSI_60_EXIT"
+    assert trade["exit_fills"][0]["lots"] == 2
+    assert trade["exit_fills"][0]["price"] == 112
 
 
 def test_automatic_scan_logs_pe_rsi_30_reclaim_blocked_by_ce_rsi_above_60():
@@ -249,12 +226,14 @@ def test_rsi_50_cross_on_first_held_candle_moves_stop_to_cost():
         {"buy_signal": False, "option_open": 100, "option_close": 101, "option_high": 102, "option_low": 99, "option_rsi": 52},
         {"buy_signal": False, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 48},
     ])
-    trade = simulate_trade(data, lots=1, lot_size=65, first_target_points=100, second_target_points=200)
+    trade = simulate_trade(data, lots=2, lot_size=65, )
     assert trade is not None
     assert trade["breakeven_triggered"] is True
     assert trade["breakeven_time"] == data.loc[2, "timestamp"]
     assert trade["exit_reason"] == "BREAKEVEN_STOP"
     assert trade["exit_fills"][-1]["price"] == 100
+    assert trade["exit_fills"][-1]["lots"] == 2
+    assert trade["closed_lots"] == 2
 
 
 def test_single_contract_rejection_journal_records_next_open_below_130():

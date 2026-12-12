@@ -56,9 +56,9 @@ def test_walk_forward_selects_only_from_training_and_tests_later_window(monkeypa
         option_type="CE", train_months=3, test_months=1, step_months=1,
         minimum_training_trades=5,
         candidates=[
-            {"stop_loss_pct": 15, "first_target_points": 10, "second_target_points": 20, "trail_step_points": 5},
-            {"stop_loss_pct": 20, "first_target_points": 10, "second_target_points": 20, "trail_step_points": 5},
-            {"stop_loss_pct": 25, "first_target_points": 10, "second_target_points": 20, "trail_step_points": 5},
+            {"stop_loss_pct": 15},
+            {"stop_loss_pct": 20},
+            {"stop_loss_pct": 25},
         ],
     )
     assert result["tested_folds"] == 1

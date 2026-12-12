@@ -32,8 +32,6 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="field"><label for="strikeOffset">Strike offset from daily ATM (steps)</label><input id="strikeOffset" type="number" min="-10" max="10" value="0"></div>
 <div class="field"><label for="lots">Lots</label><input id="lots" type="number" min="1" max="10" value="2"></div>
 <div class="field"><label for="stopPct">Initial stop loss (%)</label><input id="stopPct" type="number" min="1" max="80" value="20"></div>
-<div class="field"><label for="targetOne">First target (option points)</label><input id="targetOne" type="number" min="1" value="10"></div>
-<div class="field"><label for="targetTwo">Second target (option points)</label><input id="targetTwo" type="number" min="2" value="20"></div>
 <div class="field"><label for="minOptionPremium">Minimum option premium (₹)</label><input id="minOptionPremium" type="number" min="0" value="130"></div>
 <div class="field"><label for="rsiBreakeven">Move stop to cost at option RSI</label><input id="rsiBreakeven" type="number" min="1" max="99" value="50"></div>
 <div class="field"><label for="rsiExit">Exit remaining trade at option RSI</label><input id="rsiExit" type="number" min="1" max="100" value="60"></div>
@@ -145,8 +143,6 @@ async function runRange(){
    start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
    option_type:el('side').value,strike_offset:el('strikeOffset').value,
    lots:el('lots').value,stop_loss_pct:el('stopPct').value,
-   first_target_points:el('targetOne').value,second_target_points:el('targetTwo').value,
-   trail_after_second_target:'true',trail_step_points:'5',
    min_option_premium:el('minOptionPremium').value,
    breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value
   });
@@ -169,8 +165,7 @@ async function runAuto(){
   const params=new URLSearchParams({
    start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
    option_type:el('autoSide').value,lots:el('lots').value,
-   stop_loss_pct:el('stopPct').value,first_target_points:el('targetOne').value,
-   second_target_points:el('targetTwo').value,trail_after_second_target:'true',trail_step_points:'5',
+   stop_loss_pct:el('stopPct').value,
    min_option_premium:el('minOptionPremium').value,breakeven_rsi:el('rsiBreakeven').value,
    exit_rsi:el('rsiExit').value,opposite_rsi_block:'60'
   });
