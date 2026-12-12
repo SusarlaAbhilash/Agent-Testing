@@ -503,6 +503,19 @@ def run_automatic_date_range_backtest(
     rejection_samples: list[dict] = []
     scanned_contracts = 0
     eligible_contracts = 0
+    history_loader = getattr(catalog, "option_candles_history", None)
+    continuous_history_cache: dict[str, pd.DataFrame] = {}
+
+    def continuous_history(instrument_key: str, day: str) -> pd.DataFrame:
+        if not callable(history_loader):
+            if instrument_key in grouped:
+                return grouped[instrument_key]
+            return pd.DataFrame(catalog.option_candles(day, instrument_key))
+        if instrument_key not in continuous_history_cache:
+            continuous_history_cache[instrument_key] = pd.DataFrame(
+                history_loader(end_date.isoformat(), instrument_key)
+            )
+        return continuous_history_cache[instrument_key]
 
     def add_rejection(item: dict):
         if len(rejection_samples) < max_rejection_samples:
@@ -577,21 +590,16 @@ def run_automatic_date_range_backtest(
             strike = float(contract["strike"])
             opposite_side = "PE" if side == "CE" else "CE"
             opposite_contract = by_pair.get((round(strike, 2), opposite_side))
-            if contract["instrument_key"] in grouped:
-                option = grouped[contract["instrument_key"]]
-            else:
-                option = pd.DataFrame(catalog.option_candles(day, contract["instrument_key"]))
-            opposite_option = None
-            if opposite_contract is not None:
-                if opposite_contract["instrument_key"] in grouped:
-                    opposite_option = grouped[opposite_contract["instrument_key"]]
-                else:
-                    opposite_option = pd.DataFrame(catalog.option_candles(day, opposite_contract["instrument_key"]))
+            option = continuous_history(contract["instrument_key"], day)
+            opposite_option = (
+                continuous_history(opposite_contract["instrument_key"], day)
+                if opposite_contract is not None else None
+            )
             try:
                 scan = build_signal_frame(
                     spot, option, side,
                     opposite_option=opposite_option,
-                    opposite_rsi_block=opposite_rsi_block,
+                    opposite_rsi_block=opposite_rsi_block, trade_date=day,
                 )
             except ValueError as exc:
                 add_rejection({"trade_date": day, "side": side, "strike": strike,
