@@ -461,7 +461,7 @@ function renderRules(rules){
  };
  const items=Object.entries(names);
  $("ruleGrid").innerHTML=items.map(([key,label])=>{
-  const value=rules[key];const suffix=key.includes("pct")||key.includes("loss_pct")?"%":key==="minimum_option_premium"?" ₹":key==="minimum_relative_volume"?"x":"";
+  const value=rules[key];const suffix=key.includes("pct")||key.includes("loss_pct")?"%":"";
   const formatted=typeof value==="number"?number(value,3):String(value);
   return '<div class="rule"><small>'+escapeHtml(label)+'</small><strong>'+escapeHtml(formatted+suffix)+'</strong></div>';
  }).join("");
