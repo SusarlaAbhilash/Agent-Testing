@@ -103,7 +103,7 @@ td:first-child,th:first-child{text-align:left}
  <div class="section-title"><h2>Three side-by-side one-minute charts</h2><span>Hover a candle to inspect exact OHLC, volume, OI and indicator values.</span></div>
  <section class="chart-grid" id="chartGrid">
   <div class="chart-card" id="spotCard">
-   <div class="chart-head"><div><div class="chart-title">NIFTY SPOT · 1 MIN</div><div class="chart-subtitle" id="spotSubtitle">NIFTY RSI reference · visual only</div></div><span class="chart-tag">INDEX</span></div>
+   <div class="chart-head"><div><div class="chart-title">NIFTY SPOT · 1 MIN · RSI REFERENCE</div><div class="chart-subtitle" id="spotSubtitle">NIFTY RSI reference · visual only</div></div><span class="chart-tag">INDEX</span></div>
    <canvas class="chart-canvas" id="spotPriceChart"></canvas>
    <div class="rsi-head"><span>RSI 14 · 1m and completed 5m</span><span id="spotRsiValue">—</span></div>
    <canvas class="rsi-canvas" id="spotRsiChart"></canvas>
@@ -146,7 +146,7 @@ td:first-child,th:first-child{text-align:left}
  <section class="panel">
   <div class="rule-grid" id="ruleGrid"></div>
   <div class="rules-disclaimer">Historical visualization only. Entry is at the confirmed RSI signal candle close. No EMA, VWAP, MACD, ADX, breakout, volume or OI conditions are used for entries. RSI 50 moves the full-position protective stop to entry from the following candle; RSI crossing 60 exits the full position. No partial targets or price targets. This page does not place orders.</div>
-  <p class="note" style="margin:10px 0 0">VWAP source: <strong id="vwapSource">—</strong>. The spot index feed may not include usable volume; when it does not, the app uses the repository's futures-basis VWAP proxy and labels it above. That fallback is not identical to TradingView's native NIFTY VWAP.</p>
+  <p class="note" style="margin:10px 0 0">NIFTY RSI is displayed for reference only. Entry decisions use the selected CE/PE option RSI and its same-strike, same-expiry opposite-side RSI.</p>
  </section>
  <div class="status" id="errorBox"></div>
  <p class="note" style="text-align:center;margin:18px 0">ASTRA manual testing workspace · real historical candles only · no live data or order execution.</p>
@@ -180,7 +180,6 @@ function resetWorkspace(){
  for(const id of ["spotFooter","ceFooter","peFooter"])$(id).textContent="No data loaded";
  for(const id of ["ceSubtitle","peSubtitle"])$(id).textContent="Selected strike and expiry";
  $("spotSubtitle").textContent="Underlying direction and completed 5m context";
- $("vwapSource").textContent="—";
  $("ceSignalBadge").textContent="WAITING";$("peSignalBadge").textContent="WAITING";
  $("ceCheckBadge").textContent="NO SIGNAL";$("peCheckBadge").textContent="NO SIGNAL";
  $("ceCheckBadge").className="badge";$("peCheckBadge").className="badge";
@@ -477,7 +476,6 @@ function renderSession(data){
  $("ceSubtitle").textContent=data.ce_contract.trading_symbol+" · "+data.ce_contract.candle_count+" actual bars";
  $("peSubtitle").textContent=data.pe_contract.trading_symbol+" · "+data.pe_contract.candle_count+" actual bars";
  $("spotSubtitle").textContent=data.trade_date+" · 1m spot candles";
- $("vwapSource").textContent=data.vwap_source;
  renderRules(data.rules);
  for(const key of ["spot","ce","pe"]){
   chartState[key]={hoverIndex:null};
