@@ -37,7 +37,7 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <section class="content"><div class="statgrid"><div class="stat"><small>NIFTY SPOT</small><strong id="spotPrice">—</strong></div><div class="stat"><small>OPTION LTP</small><strong id="optionPrice">—</strong></div><div class="stat"><small>RSI CONTEXT</small><strong id="rsi">1m + completed 5m</strong></div><div class="stat"><small>MARKET REGIME</small><strong id="regime">—</strong></div></div>
 <div class="panel"><h2>NIFTY 1-MINUTE PRICE</h2><div class="chartbox"><svg id="spotChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
 <div class="panel"><h2>SELECTED OPTION · 1-MINUTE PRICE</h2><div class="chartbox"><svg id="optionChart" viewBox="0 0 900 280" preserveAspectRatio="none"></svg></div></div>
-<div class="panel"><h2>HISTORICAL OPTION CHAIN · MAPPED EXPIRY</h2>
+<div class="panel"><h2>HISTORICAL OPTION CHAIN · SELECTED EXPIRY</h2>
 <div id="chainSummary" class="muted">Choose a date and contract to load the as-of chain.</div>
 <div class="twocol"><div><strong>Highest CE OI strikes</strong><pre id="topCeOi" class="muted">—</pre></div>
 <div><strong>Highest PE OI strikes</strong><pre id="topPeOi" class="muted">—</pre></div></div>
@@ -70,7 +70,7 @@ async function loadCharts(){try{const c=selected();if(!c)return;const d=el('date
 draw('spotChart',results[0].candles,'#83b6ff');draw('optionChart',results[1].candles,'#55d6a2');
 const spotLast=results[0].candles[results[0].candles.length-1];
 if(spotLast){
- const chain=await api('/api/chain/snapshot?trade_date='+d+'&timestamp='+encodeURIComponent(spotLast.timestamp));
+ const chain=await api('/api/chain/snapshot?trade_date='+d+'&timestamp='+encodeURIComponent(spotLast.timestamp)+'&expiry='+encodeURIComponent(c.expiry.slice(0,10)));
  const z=chain.summary||{};
  el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · CE/PE long-build '+(z.ce_long_buildup_contracts??0)+'/'+(z.pe_long_buildup_contracts??0)+' · stale >60s '+chain.stale_contracts_over_60s;
  el('topCeOi').textContent=JSON.stringify(z.top_ce_oi_strikes||[],null,2);
