@@ -23,6 +23,10 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="field"><button id="analyze">ANALYZE SELECTED CONTRACT</button></div><div class="field"><button id="backtest">RUN SINGLE-CONTRACT PAPER REPLAY</button></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
 <h2>DATE-RANGE BACKTEST</h2>
+<div class="field"><label for="periodPreset">Backtest period</label><select id="periodPreset">
+<option value="1">1 trading day</option><option value="2">2 trading days</option><option value="3">3 trading days</option>
+<option value="5">1 week (5 trading days)</option><option value="21">1 month (21 trading days)</option><option value="custom">Custom date range</option>
+</select></div>
 <div class="field"><label for="rangeStart">Start date</label><input id="rangeStart" type="date"></div>
 <div class="field"><label for="rangeEnd">End date</label><input id="rangeEnd" type="date"></div>
 <div class="field"><label for="strikeOffset">Strike offset from daily ATM (steps)</label><input id="strikeOffset" type="number" min="-10" max="10" value="0"></div>
@@ -30,8 +34,15 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="field"><label for="stopPct">Initial stop loss (%)</label><input id="stopPct" type="number" min="1" max="80" value="20"></div>
 <div class="field"><label for="targetOne">First target (option points)</label><input id="targetOne" type="number" min="1" value="10"></div>
 <div class="field"><label for="targetTwo">Second target (option points)</label><input id="targetTwo" type="number" min="2" value="20"></div>
+<div class="field"><label for="minOptionPremium">Minimum option premium (₹)</label><input id="minOptionPremium" type="number" min="0" value="130"></div>
+<div class="field"><label for="rsiBreakeven">Move stop to cost at option RSI</label><input id="rsiBreakeven" type="number" min="1" max="99" value="50"></div>
+<div class="field"><label for="rsiExit">Exit remaining trade at option RSI</label><input id="rsiExit" type="number" min="1" max="100" value="60"></div>
 <div class="field"><button id="rangeRun">RUN DATE-RANGE PAPER BACKTEST</button></div>
 <div id="rangeStatus" class="warning">Partitioned data index is required for a date-range scan.</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+<h2>AUTOMATIC STRIKE SCAN</h2>
+<div class="field"><label for="autoSide">Options to scan</label><select id="autoSide"><option value="BOTH">CE + PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></div>
+<div class="field"><button id="autoRun">RUN AUTOMATIC BACKTEST · ALL MAPPED STRIKES</button></div>
+<div class="warning">Scans actual contracts for the selected expiry. The ₹130 filter is option premium, not NIFTY strike price. CE/PE RSI conflicts and other rejected setups are logged below.</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
 <h2>ROLLING WALK-FORWARD RESEARCH</h2>
 <div class="field"><label for="wfTrainMonths">Training window (months)</label><input id="wfTrainMonths" type="number" min="1" max="12" value="3"></div>
 <div class="field"><label for="wfTestMonths">Out-of-sample test (months)</label><input id="wfTestMonths" type="number" min="1" max="6" value="1"></div>
@@ -54,10 +65,11 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="panel"><h2>DATA COVERAGE</h2><div id="capabilities" class="muted">Loading capabilities…</div><div class="warning">Historical bid/ask, IV and Greeks are absent from provided candles. ASTRA marks them unavailable rather than fabricating them.</div></div></div>
 <div class="panel"><h2>SINGLE-CONTRACT PAPER REPLAY</h2><pre id="backtestResult" class="muted">No replay has been run.</pre></div>
 <div class="panel"><h2>DATE-RANGE BACKTEST · TRADE JOURNAL & MFE/MAE</h2><pre id="rangeResult" class="muted">No range backtest has been run.</pre></div>
+<div class="panel"><h2>AUTOMATIC BACKTEST · SELECTED STRIKES & REJECTIONS</h2><pre id="autoResult" class="muted">No automatic scan has been run.</pre></div>
 <div class="panel"><h2>WALK-FORWARD · UNSEEN TEST WINDOWS</h2><pre id="walkForwardResult" class="muted">No walk-forward research has been run.</pre></div></section></div>
 <div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
 <script>
-const el=id=>document.getElementById(id);let contracts=[];
+const el=id=>document.getElementById(id);let contracts=[];let availableDates=[];
 async function api(url){const r=await fetch(url),d=await r.json();if(!r.ok)throw new Error(d.detail||d.error||("HTTP "+r.status));return d}
 function draw(id,rows,color){const svg=el(id);if(!rows||!rows.length){svg.innerHTML='<text x="450" y="140" text-anchor="middle" fill="#9aa9c3">No candles available</text>';return}
 const vals=rows.map(x=>Number(x.close)).filter(Number.isFinite);if(!vals.length)return;const min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;
@@ -67,8 +79,9 @@ function selected(){return contracts.find(x=>x.instrument_key===el('contract').v
 function error(e){el('message').textContent=e.message||String(e)}
 function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
 async function loadDates(){try{const results=await Promise.all([api('/api/dates'),api('/api/health'),api('/api/capabilities')]),d=results[0],h=results[1],c=results[2];
+availableDates=d.dates;
 el('date').innerHTML=d.dates.map(x=>'<option value="'+x+'">'+x+'</option>').join('');
-if(d.dates.length){el('rangeStart').value=d.dates[0];el('rangeEnd').value=d.dates[d.dates.length-1];}
+if(d.dates.length){el('rangeEnd').value=d.dates[d.dates.length-1];el('periodPreset').value='1';applyPeriodPreset();}
 el('rangeStatus').textContent=h.options_parquet_indexed?'Date-partitioned Parquet index detected. Range backtest is enabled.':'Run python scripts/build_option_index.py once after git lfs pull to enable fast date-range backtests.';
 el('health').textContent='Dataset: '+h.status+' · '+h.spot_dates+' spot dates · '+h.dataset_first_date+' → '+h.dataset_last_date+(h.options_parquet_indexed?' · Parquet indexed':' · source CSV mode');
 el('capabilities').innerHTML='<b>Implemented</b><br>'+c.implemented.join('<br>')+'<br><br><b>Not available in source</b><br>'+c.not_available_in_source_data.join('<br>');await loadContracts()}catch(e){error(e);el('health').textContent='Dataset not ready'}}
@@ -116,6 +129,16 @@ async function runWalkForward(){
   },null,2);
  }catch(e){el('walkForwardResult').textContent=e.message;error(e)}
 }
+function applyPeriodPreset(){
+ const preset=el('periodPreset').value;
+ if(preset==='custom'||!availableDates.length)return;
+ const end=el('rangeEnd').value;
+ let endIndex=availableDates.indexOf(end);
+ if(endIndex<0){endIndex=availableDates.length-1;el('rangeEnd').value=availableDates[endIndex];}
+ const sessions=Number(preset);
+ const startIndex=Math.max(0,endIndex-sessions+1);
+ el('rangeStart').value=availableDates[startIndex];
+}
 async function runRange(){
  try{
   const params=new URLSearchParams({
@@ -123,7 +146,9 @@ async function runRange(){
    option_type:el('side').value,strike_offset:el('strikeOffset').value,
    lots:el('lots').value,stop_loss_pct:el('stopPct').value,
    first_target_points:el('targetOne').value,second_target_points:el('targetTwo').value,
-   trail_after_second_target:'true',trail_step_points:'5'
+   trail_after_second_target:'true',trail_step_points:'5',
+   min_option_premium:el('minOptionPremium').value,
+   breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value
   });
   const result=await api('/api/backtest/range?'+params.toString());
   const summary={
@@ -138,5 +163,33 @@ async function runRange(){
   el('rangeResult').textContent=JSON.stringify(summary,null,2);
  }catch(e){el('rangeResult').textContent=e.message;error(e)}
 }
-el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);el('rangeRun').addEventListener('click',runRange);el('walkForwardRun').addEventListener('click',runWalkForward);loadDates();
+async function runAuto(){
+ try{
+  const params=new URLSearchParams({
+   start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
+   option_type:el('autoSide').value,lots:el('lots').value,
+   stop_loss_pct:el('stopPct').value,first_target_points:el('targetOne').value,
+   second_target_points:el('targetTwo').value,trail_after_second_target:'true',trail_step_points:'5',
+   min_option_premium:el('minOptionPremium').value,breakeven_rsi:el('rsiBreakeven').value,
+   exit_rsi:el('rsiExit').value,opposite_rsi_block:'60'
+  });
+  const result=await api('/api/backtest/auto-range?'+params.toString());
+  el('autoResult').textContent=JSON.stringify({
+   mode:result.mode,range:result.start_date+' → '+result.end_date,side:result.option_type,
+   minOptionPremium:result.min_option_premium,scannedContracts:result.scanned_contracts,
+   eligibleContracts:result.eligible_contracts,trades:result.trades_count,skippedDays:result.skipped_days,
+   winRatePct:result.win_rate_pct,grossPnL:result.gross_pnl,netPnL:result.net_pnl,
+   profitFactor:result.profit_factor,maxDrawdown:result.max_drawdown,
+   rejectionCounts:result.rejection_counts,rejectedScenarios:result.rejected_scenarios,
+   tradesJournal:result.trades,skipped:result.skipped,
+   selectionRule:result.selection_rule,limitations:result.limitations
+  },null,2);
+ }catch(e){el('autoResult').textContent=e.message;error(e)}
+}
+el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);el('rangeRun').addEventListener('click',runRange);el('autoRun').addEventListener('click',runAuto);
+el('walkForwardRun').addEventListener('click',runWalkForward);
+el('periodPreset').addEventListener('change',applyPeriodPreset);
+el('rangeEnd').addEventListener('change',applyPeriodPreset);
+el('rangeStart').addEventListener('change',()=>{el('periodPreset').value='custom';});
+loadDates();
 </script></body></html>
