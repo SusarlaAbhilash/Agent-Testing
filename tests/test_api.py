@@ -199,7 +199,7 @@ def test_single_contract_backtest_api_returns_rejection_journal_and_passes_risk_
     assert response.json()["rejected_scenarios"][0]["reason"] == "No signal"
     assert captured == {
         "lots": 3, "lot_size": 65, "stop_loss_pct": 18.0,
-        "min_entry_premium": 140.0, "breakeven_rsi": 52.0, "exit_rsi": 62.0,
+        "breakeven_rsi": 52.0, "exit_rsi": 62.0,
     }
 
 
