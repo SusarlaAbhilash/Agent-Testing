@@ -117,7 +117,7 @@ def test_manual_testing_entry_requires_rsi_cross_green_candle_and_opposite_rsi_a
     opposite["rsi"] = [55.0] * 17 + [60.0]
     from astra.manual_testing import _build_option_chart
 
-    chart = _build_option_chart(selected, opposite, "CE")
+    chart = _build_option_chart(selected, opposite, "CE", "2026-11-25")
     assert chart["candles"][-1]["entry_signal"] is True
 
     opposite["rsi"] = [55.0] * 17 + [60.01]
