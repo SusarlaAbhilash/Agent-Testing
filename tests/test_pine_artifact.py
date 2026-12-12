@@ -9,7 +9,7 @@ def test_pine_tester_is_v6_and_long_option_only():
     assert 'options = ["CE", "PE"]' in source
     assert "strategy.long" in source
     assert "strategy.short" not in source
-    assert "strategy.entry("NIFTY_OPTION_BUY"" in source
+    assert 'strategy.entry("NIFTY_OPTION_BUY"' in source
 
 
 def test_pine_tester_uses_confirmed_5m_context_and_no_chain_fabrication():
