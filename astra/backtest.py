@@ -183,7 +183,8 @@ def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_p
     charges = lots * charges_per_lot_round_trip
     return {
         "side": str(entry_row.get("side", "UNKNOWN")),
-        "signal_time": str(frame.loc[signal_idx, "timestamp"]),
+        "signal_bar_time": str(frame.loc[signal_idx, "timestamp"]),
+        "signal_time": (pd.to_datetime(frame.loc[signal_idx, "timestamp"], utc=True) + pd.Timedelta(minutes=1)).isoformat(),
         "entry_time": str(entry_row["timestamp"]),
         "entry_price": round(entry, 4),
         "exit_time": str(frame.loc[exit_idx, "timestamp"]),
