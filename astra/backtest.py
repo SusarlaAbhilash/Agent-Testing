@@ -1,0 +1,273 @@
+from __future__ import annotations
+
+from datetime import date
+from math import floor
+
+import numpy as np
+import pandas as pd
+
+from .indicators import add_option_indicators, add_spot_indicators, resample_spot_5m
+
+
+def build_signal_frame(spot: pd.DataFrame, option: pd.DataFrame, side: str) -> pd.DataFrame:
+    """Vectorized entry scan; 5m indicators are joined only after that candle closes."""
+    if side not in ("CE", "PE"):
+        raise ValueError("side must be CE or PE")
+    if spot.empty or option.empty:
+        return pd.DataFrame()
+    if spot["timestamp"].duplicated().any() or option["timestamp"].duplicated().any():
+        raise ValueError("Duplicate timestamps found; audit source duplicates before backtesting.")
+
+    s, o = add_spot_indicators(spot), add_option_indicators(option)
+    s["timestamp"] = pd.to_datetime(s["timestamp"], utc=True)
+    o["timestamp"] = pd.to_datetime(o["timestamp"], utc=True)
+    five = resample_spot_5m(spot)
+    five["timestamp"] = pd.to_datetime(five["timestamp"], utc=True)
+    five["bar_complete_at"] = five["timestamp"] + pd.Timedelta(minutes=5)
+    five = five.rename(columns={"close": "spot_5m_close", "ema_5": "ema_5_5m",
+                                "ema_20": "ema_20_5m", "vwap": "vwap_5m"})
+    s["bar_complete_at"] = s["timestamp"] + pd.Timedelta(minutes=1)
+    aligned = pd.merge_asof(
+        s.sort_values("bar_complete_at"),
+        five[["bar_complete_at", "spot_5m_close", "ema_5_5m", "ema_20_5m",
+              "rsi_5m", "vwap_5m", "adx_5m"]].sort_values("bar_complete_at"),
+        on="bar_complete_at", direction="backward",
+    )
+    o = o.rename(columns={"open": "option_open", "high": "option_high", "low": "option_low",
+                          "close": "option_close", "volume": "option_volume", "oi": "option_oi",
+                          "ema_9": "option_ema_9", "rsi_option": "option_rsi"})
+    frame = aligned.merge(
+        o[["timestamp", "option_open", "option_high", "option_low", "option_close",
+           "option_volume", "option_oi", "option_ema_9", "option_rsi", "relative_volume", "oi_change"]],
+        on="timestamp", how="inner",
+    ).sort_values("timestamp").reset_index(drop=True)
+    if frame.empty:
+        return frame
+
+    adx5 = pd.to_numeric(frame["adx_5m"], errors="coerce").fillna(
+        pd.to_numeric(frame["adx_1m"], errors="coerce")).fillna(0)
+    spread = (frame["ema_5"] - frame["ema_20"]).abs() / frame["close"].abs().clip(lower=1) * 100
+    atr_base = pd.to_numeric(frame["atr_1m"], errors="coerce").rolling(30, min_periods=15).median().shift(1)
+    atr_ratio = pd.to_numeric(frame["atr_1m"], errors="coerce") / atr_base.replace(0, np.nan)
+    bull1 = (frame["ema_5"] > frame["ema_20"]) & (frame["close"] > frame["vwap"])
+    bear1 = (frame["ema_5"] < frame["ema_20"]) & (frame["close"] < frame["vwap"])
+    bull5 = (frame["ema_5_5m"] > frame["ema_20_5m"]) & (frame["spot_5m_close"] > frame["vwap_5m"])
+    bear5 = (frame["ema_5_5m"] < frame["ema_20_5m"]) & (frame["spot_5m_close"] < frame["vwap_5m"])
+    bullish, bearish = bull1 & bull5, bear1 & bear5
+    vol_expansion = atr_ratio >= 1.50
+    sideways = (adx5 < 18) | (spread < 0.025)
+    regime = np.select([vol_expansion, sideways, bullish, bearish],
+                       ["VOLATILITY_EXPANSION", "SIDEWAYS", "BULLISH", "BEARISH"], default="TRANSITION")
+    prior_high = pd.to_numeric(frame["high"], errors="coerce").rolling(20, min_periods=20).max().shift(1)
+    prior_low = pd.to_numeric(frame["low"], errors="coerce").rolling(20, min_periods=20).min().shift(1)
+    if side == "CE":
+        trend, breakout = bullish, frame["close"] > prior_high
+        rsi_ok = (frame["rsi_1m"] >= 55) & (frame["rsi_5m"] >= 52)
+        frame["breakout_level"] = prior_high
+    else:
+        trend, breakout = bearish, frame["close"] < prior_low
+        rsi_ok = (frame["rsi_1m"] <= 45) & (frame["rsi_5m"] <= 48)
+        frame["breakout_level"] = prior_low
+    premium = (frame["option_close"] > frame["option_ema_9"]) & (frame["option_rsi"] >= 50)
+    volume_ok = frame["relative_volume"] >= 1.10
+    oi_ok = (frame["oi_change"] > 0) & (frame["option_oi"] > 0)
+    regime_ok = pd.Series(np.isin(regime, ["BULLISH", "BEARISH", "VOLATILITY_EXPANSION"]), index=frame.index)
+    regime_ok &= trend
+    frame["regime"] = regime
+    frame["adx_5m_effective"] = adx5
+    frame["ema_spread_pct"] = spread
+    frame["atr_expansion_ratio"] = atr_ratio
+    frame["buy_signal"] = (regime_ok & trend & breakout & rsi_ok & premium & volume_ok & oi_ok).fillna(False)
+    frame["side"] = side
+    return frame
+
+
+def simulate_trade(frame: pd.DataFrame, *, lots: int, lot_size: int, stop_loss_pct: float = 20.0,
+                   first_target_points: float = 10.0, second_target_points: float = 20.0,
+                   trail_step_points: float = 5.0, trail_after_second_target: bool = True,
+                   slippage_points_per_side: float = 0.0,
+                   charges_per_lot_round_trip: float = 0.0) -> dict | None:
+    """Two-stage options-buy trade simulation with stop-first OHLC ambiguity handling."""
+    if frame.empty or not frame["buy_signal"].any():
+        return None
+    if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
+        raise ValueError("lots, lot_size and stop_loss_pct must be positive")
+    if first_target_points <= 0 or second_target_points <= first_target_points or trail_step_points <= 0:
+        raise ValueError("Invalid target or trailing-step parameters")
+
+    entry_idx = int(frame.index[frame["buy_signal"]][0])
+    entry_row = frame.loc[entry_idx]
+    entry = float(entry_row["option_close"]) + slippage_points_per_side
+    stop, target1, target2 = entry * (1 - stop_loss_pct / 100), entry + first_target_points, entry + second_target_points
+    remaining, closed = lots, 0
+    points_lots = 0.0
+    fills = []
+    first_target_hit = False
+    trailing_active = False
+    exit_idx = len(frame) - 1
+    final_reason = "SESSION_END"
+
+    for idx in range(entry_idx + 1, len(frame)):
+        row = frame.loc[idx]
+        high, low, close = float(row["option_high"]), float(row["option_low"]), float(row["option_close"])
+        # If the same 1m candle touches stop and target, assume stop first.
+        if remaining and low <= stop:
+            fill = stop - slippage_points_per_side
+            points_lots += (fill - entry) * remaining
+            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
+                          "reason": "TRAILING_STOP" if trailing_active else "STOP_LOSS"})
+            closed += remaining
+            remaining, exit_idx = 0, idx
+            final_reason = "TRAILING_STOP" if trailing_active else "STOP_LOSS"
+            break
+
+        if remaining and not first_target_hit and high >= target1:
+            take = 1 if lots > 1 else remaining
+            fill = target1 - slippage_points_per_side
+            points_lots += (fill - entry) * take
+            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": take, "reason": "TARGET_1"})
+            closed += take
+            remaining -= take
+            first_target_hit = True
+            stop = entry
+            if remaining == 0:
+                exit_idx, final_reason = idx, "TARGET_1"
+                break
+
+        if remaining and first_target_hit and high >= target2:
+            if not trail_after_second_target:
+                fill = target2 - slippage_points_per_side
+                points_lots += (fill - entry) * remaining
+                fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": "TARGET_2"})
+                closed += remaining
+                remaining, exit_idx, final_reason = 0, idx, "TARGET_2"
+                break
+            trailing_active = True
+            extension_steps = max(0, floor((high - target2) / trail_step_points))
+            stop = max(stop, target2 - trail_step_points + extension_steps * trail_step_points)
+
+        if remaining and pd.notna(row.get("option_rsi")) and float(row["option_rsi"]) >= 65:
+            fill = close - slippage_points_per_side
+            points_lots += (fill - entry) * remaining
+            fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining,
+                          "reason": "OPTION_RSI_EXIT_65"})
+            closed += remaining
+            remaining, exit_idx, final_reason = 0, idx, "OPTION_RSI_EXIT_65"
+            break
+
+    if remaining:
+        row = frame.loc[exit_idx]
+        fill = float(row["option_close"]) - slippage_points_per_side
+        points_lots += (fill - entry) * remaining
+        fills.append({"timestamp": str(row["timestamp"]), "price": fill, "lots": remaining, "reason": "SESSION_END"})
+        closed += remaining
+
+    held = frame.loc[entry_idx:exit_idx]
+    mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry)
+    mae = float(entry - pd.to_numeric(held["option_low"], errors="coerce").min())
+    gross = points_lots * lot_size
+    charges = lots * charges_per_lot_round_trip
+    return {
+        "side": str(entry_row.get("side", "UNKNOWN")),
+        "entry_time": str(entry_row["timestamp"]), "entry_price": round(entry, 4),
+        "exit_time": str(frame.loc[exit_idx, "timestamp"]), "exit_reason": final_reason,
+        "exit_fills": fills, "lots": lots, "lot_size": lot_size, "quantity": lots * lot_size,
+        "mfe_points": round(mfe, 4), "mae_points": round(mae, 4),
+        "mfe_pct": round(mfe / entry * 100, 4), "mae_pct": round(mae / entry * 100, 4),
+        "gross_pnl": round(gross, 2), "charges": round(charges, 2),
+        "net_pnl": round(gross - charges, 2), "closed_lots": closed,
+        "trailing_activated": trailing_active,
+    }
+
+
+def _iso_date(value) -> str | None:
+    parsed = pd.to_datetime(value, errors="coerce")
+    return None if pd.isna(parsed) else parsed.date().isoformat()
+
+
+def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option_type: str,
+                            strike_offset: int = 0, lots: int = 2, stop_loss_pct: float = 20.0,
+                            first_target_points: float = 10.0, second_target_points: float = 20.0,
+                            trail_step_points: float = 5.0, trail_after_second_target: bool = True,
+                            slippage_points_per_side: float = 0.0,
+                            charges_per_lot_round_trip: float = 0.0) -> dict:
+    if start_date > end_date:
+        raise ValueError("start_date must be on or before end_date")
+    mapping = catalog.mapping.copy()
+    mapping["trade_date"] = mapping["trade_date"].map(_iso_date)
+    mapping = mapping[mapping["trade_date"].notna()
+                      & (mapping["trade_date"] >= start_date.isoformat())
+                      & (mapping["trade_date"] <= end_date.isoformat())].sort_values("trade_date")
+    trades, skipped = [], []
+
+    for row in mapping.to_dict("records"):
+        day = row["trade_date"]
+        if pd.isna(row.get("atm_strike")) or pd.isna(row.get("strike_step")):
+            skipped.append({"trade_date": day, "reason": "ATM strike or strike step missing from mapping."})
+            continue
+        strike = float(row["atm_strike"]) + int(strike_offset) * float(row["strike_step"])
+        expiry = _iso_date(row.get("expiry"))
+        choices = catalog.available_contracts(day, option_type)
+        matches = [c for c in choices if abs(float(c["strike"]) - strike) < 0.01
+                   and (expiry is None or _iso_date(c["expiry"]) == expiry)]
+        if not matches:
+            skipped.append({"trade_date": day, "reason": "Requested strike/expiry has no actual candles.",
+                            "strike": strike, "expiry": expiry})
+            continue
+        contract = matches[0]
+        spot = pd.DataFrame(catalog.spot_candles(day))
+        option = pd.DataFrame(catalog.option_candles(day, contract["instrument_key"]))
+        try:
+            scan = build_signal_frame(spot, option, option_type)
+        except ValueError as exc:
+            skipped.append({"trade_date": day, "reason": str(exc), "instrument_key": contract["instrument_key"]})
+            continue
+        lot_size = int(contract["lot_size"] or 0)
+        if lot_size <= 0:
+            skipped.append({"trade_date": day, "reason": "Manifest has no valid lot size.", "instrument_key": contract["instrument_key"]})
+            continue
+        trade = simulate_trade(scan, lots=lots, lot_size=lot_size, stop_loss_pct=stop_loss_pct,
+                               first_target_points=first_target_points, second_target_points=second_target_points,
+                               trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
+                               slippage_points_per_side=slippage_points_per_side,
+                               charges_per_lot_round_trip=charges_per_lot_round_trip)
+        if trade is None:
+            skipped.append({"trade_date": day, "reason": "No complete ASTRA entry signal in selected contract session.",
+                            "strike": strike, "expiry": expiry})
+            continue
+        trade.update({"trade_date": day, "instrument_key": contract["instrument_key"],
+                      "trading_symbol": contract["trading_symbol"], "strike": contract["strike"], "expiry": contract["expiry"]})
+        trades.append(trade)
+
+    net = sum(t["net_pnl"] for t in trades)
+    gross = sum(t["gross_pnl"] for t in trades)
+    wins = [t for t in trades if t["net_pnl"] > 0]
+    losses = [t for t in trades if t["net_pnl"] < 0]
+    gains = sum(t["net_pnl"] for t in wins)
+    loss_total = abs(sum(t["net_pnl"] for t in losses))
+    equity = pd.Series([t["net_pnl"] for t in trades], dtype=float).cumsum()
+    dd = equity - equity.cummax() if not equity.empty else pd.Series(dtype=float)
+    return {
+        "status": "COMPLETED", "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+        "option_type": option_type, "strike_offset_from_daily_atm": strike_offset,
+        "mapping_days": int(len(mapping)), "trades_count": len(trades), "skipped_days": len(skipped),
+        "win_rate_pct": round(len(wins) / len(trades) * 100, 2) if trades else 0.0,
+        "gross_pnl": round(gross, 2), "net_pnl": round(net, 2),
+        "profit_factor": round(gains / loss_total, 3) if loss_total else (None if not gains else "Infinity"),
+        "max_drawdown": round(float(dd.min()), 2) if not dd.empty else 0.0,
+        "average_mfe_points": round(float(np.mean([t["mfe_points"] for t in trades])), 3) if trades else 0.0,
+        "average_mae_points": round(float(np.mean([t["mae_points"] for t in trades])), 3) if trades else 0.0,
+        "parameters": {"lots": lots, "stop_loss_pct": stop_loss_pct, "first_target_points": first_target_points,
+                       "second_target_points": second_target_points, "trail_step_points": trail_step_points,
+                       "trail_after_second_target": trail_after_second_target,
+                       "slippage_points_per_side": slippage_points_per_side,
+                       "charges_per_lot_round_trip": charges_per_lot_round_trip},
+        "trades": trades, "skipped": skipped,
+        "limitations": [
+            "One trade maximum per trading day; the first complete signal is taken.",
+            "Minute OHLC cannot establish intrabar event ordering; when stop and target both touch, stop is assumed first.",
+            "Charges and slippage are zero unless entered. Statutory levies are not automatically inferred.",
+            "Historical option bid/ask, IV and Greeks are absent from the supplied candle files.",
+            "This is a research replay, not evidence of future profitability.",
+        ],
+    }

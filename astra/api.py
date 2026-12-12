@@ -9,6 +9,7 @@ from .data import DataCatalog, DataUnavailable
 from .strategy import analyze_latest
 from . import config
 from .indicators import add_option_indicators
+from .backtest import run_date_range_backtest
 
 app = FastAPI(title="ASTRA NIFTY Options Research", version="0.1.0",
               description="Historical NIFTY options analysis and paper backtesting. No live order routing.")
@@ -99,6 +100,34 @@ def contract_backtest(trade_date: date = Query(...), instrument_key: str = Query
         "exit_reason": reason, "pnl_points_per_unit": round(points, 4), "pnl_pct": round(points / entry * 100, 4)}],
         "net_points": round(points, 4), "lot_size": None, "charges_included": False, "slippage_included": False,
         "disclaimer": "Research replay only. Configure lot size, brokerage, statutory charges and realistic slippage before treating output as P&L."}
+
+
+@app.get("/api/backtest/range")
+def range_backtest(
+    start_date: date = Query(...), end_date: date = Query(...),
+    option_type: Literal["CE", "PE"] = Query(...),
+    strike_offset: int = Query(0, ge=-10, le=10), lots: int = Query(2, ge=1, le=10),
+    stop_loss_pct: float = Query(20, gt=0, le=80),
+    first_target_points: float = Query(10, gt=0, le=500),
+    second_target_points: float = Query(20, gt=0, le=1000),
+    trail_step_points: float = Query(5, gt=0, le=500),
+    trail_after_second_target: bool = Query(True),
+    slippage_points_per_side: float = Query(0, ge=0, le=100),
+    charges_per_lot_round_trip: float = Query(0, ge=0, le=100000),
+):
+    if not catalog.health()["options_parquet_indexed"]:
+        raise HTTPException(status_code=409, detail="Build the date-partitioned option index first: python scripts/build_option_index.py")
+    try:
+        return run_date_range_backtest(
+            catalog, start_date=start_date, end_date=end_date, option_type=option_type,
+            strike_offset=strike_offset, lots=lots, stop_loss_pct=stop_loss_pct,
+            first_target_points=first_target_points, second_target_points=second_target_points,
+            trail_step_points=trail_step_points, trail_after_second_target=trail_after_second_target,
+            slippage_points_per_side=slippage_points_per_side,
+            charges_per_lot_round_trip=charges_per_lot_round_trip,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @app.get("/api/capabilities")
 def capabilities():
