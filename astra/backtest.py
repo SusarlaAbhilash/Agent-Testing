@@ -410,7 +410,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                     "trade_date": day, "timestamp": str(scan.iloc[-1]["timestamp"]),
                     "side": option_type, "strike": strike, "expiry": expiry,
                     "reason_code": "NO_POST_ENTRY_CANDLE",
-                    "reason": "No later candle was available to manage a signal on the final candle.",
+                    "reason": "Signal was on the final candle; a later candle is required to manage the position.",
                 })
             if not scan.empty and not scan["buy_signal"].any():
                 rejection_counts["no_complete_entry_confirmation"] += 1
@@ -498,7 +498,6 @@ def run_automatic_date_range_backtest(
         "opposite_side_rsi_above_60": 0,
         "opposite_side_data_unavailable": 0,
         "rsi_30_reclaim_opposite_side_trap": 0,
-        "entry_premium_below_floor": 0,
         "no_complete_entry_confirmation": 0,
         "missing_actual_contract_or_expiry": 0,
     }
@@ -627,7 +626,7 @@ def run_automatic_date_range_backtest(
                     "opposite_side": opposite_side,
                     "opposite_option_rsi": float(event["opposite_option_rsi"]),
                     "reason_code": "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-                    "reason": f"{side} RSI reclaimed 30 while {opposite_side} RSI was at/above {opposite_rsi_block}; entry rejected.",
+                    "reason": f"{side} RSI reclaimed 30 while {opposite_side} RSI was above {opposite_rsi_block}; entry rejected.",
                 })
 
             veto_rows = scan[scan["opposite_rsi_rejected_signal"]]
@@ -641,25 +640,11 @@ def run_automatic_date_range_backtest(
                     "opposite_side": opposite_side,
                     "opposite_option_rsi": float(event["opposite_option_rsi"]),
                     "reason_code": "OPPOSITE_SIDE_RSI_60_VETO",
-                    "reason": f"{side} candidate rejected because {opposite_side} RSI was at/above {opposite_rsi_block}.",
+                    "reason": f"{side} candidate rejected because {opposite_side} RSI was above {opposite_rsi_block}.",
                 })
 
             candidate_rows = scan[scan["buy_signal"]]
             if candidate_rows.empty:
-                premium_candidates = scan[scan["premium_rejected_signal"]]
-                if not premium_candidates.empty:
-                    rejection_counts["entry_premium_below_floor"] += int(len(premium_candidates))
-                    event = premium_candidates.iloc[0]
-                    add_rejection({
-                        "trade_date": day, "timestamp": str(event["timestamp"]), "side": side,
-                        "strike": strike, "expiry": expiry,
-                        "option_premium": float(event["option_close"]),
-                        "minimum_option_premium": min_option_premium,
-                        "reason_code": "OPTION_PREMIUM_BELOW_130",
-                        "reason": f"Candidate did not meet the minimum option premium of ₹{min_option_premium:.2f}.",
-                    })
-                if not veto_rows.empty or not premium_candidates.empty or not trap_rows.empty:
-                    continue
                 red_crosses = scan["option_rsi_30_reclaim"] & ~scan["green_candle"]
                 rejection_counts["no_complete_entry_confirmation"] += int(red_crosses.sum())
                 add_rejection({
