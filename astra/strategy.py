@@ -22,19 +22,11 @@ class Signal:
     option_price: float | None
     reasons: tuple[str, ...]
     warnings: tuple[str, ...]
-    rsi_1m: float | None = None
-    rsi_5m: float | None = None
-    adx_5m: float | None = None
-    ema_spread_pct: float | None = None
-    atr_expansion_ratio: float | None = None
-    breakout_level: float | None = None
     option_rsi: float | None = None
-    relative_volume: float | None = None
-    oi_change: float | None = None
-    premium_change: float | None = None
+    previous_option_rsi: float | None = None
     opposite_option_rsi: float | None = None
+    green_candle: bool = False
     option_rsi_30_reclaim: bool = False
-    option_rsi_30_touch: bool = False
     opposite_rsi_veto: bool = False
     opposite_rsi_available: bool = False
 
@@ -148,7 +140,9 @@ def analyze_latest(
         reasons=tuple(reasons),
         warnings=("EMA, VWAP, NIFTY trend, breakout, ADX, volume and OI are not used as entry conditions.",),
         option_rsi=float(current_rsi) if pd.notna(current_rsi) else None,
+        previous_option_rsi=float(previous_rsi) if pd.notna(previous_rsi) else None,
         opposite_option_rsi=opposite_value,
+        green_candle=bool(green_candle),
         option_rsi_30_reclaim=bool(reclaim),
         option_rsi_30_touch=bool(pd.notna(current_rsi) and float(current_rsi) <= 30.0),
         opposite_rsi_veto=bool(opposite_veto),
