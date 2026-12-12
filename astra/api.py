@@ -8,7 +8,6 @@ from fastapi.staticfiles import StaticFiles
 from .data import DataCatalog, DataUnavailable
 from .strategy import analyze_latest
 from . import config
-from .indicators import add_option_indicators
 from .backtest import build_signal_frame, collect_rejected_scenarios, run_automatic_date_range_backtest, run_date_range_backtest, simulate_trade
 from .research import run_walk_forward
 from .manual_testing import build_manual_testing_session
@@ -224,7 +223,6 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
         "data_capabilities": {
             "spot_1m": True,
             "option_ohlcv_oi": True,
-            "basis_adjusted_futures_vwap_proxy": True,
             "historical_bid_ask": False,
             "historical_iv": False,
             "historical_greeks": False,
