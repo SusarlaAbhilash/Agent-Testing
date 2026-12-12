@@ -118,16 +118,16 @@ def collect_rejected_scenarios(
     side: str,
     strike: float,
     expiry: str,
-    min_option_premium: float,
+    min_option_premium: float = 130.0,
     opposite_rsi_block: float = 60.0,
     max_samples: int = 50,
 ) -> list[dict]:
-    """Explain why a selected-contract setup was rejected, including next-open premium gaps."""
+    """Explain only the actual RSI-rule rejection cases for a selected contract."""
     if scan.empty:
         return []
     rejected: list[dict] = []
 
-    def add(row: pd.Series, reason_code: str, reason: str, **fields):
+    def add(row: pd.Series, code: str, reason: str, **fields):
         if len(rejected) >= max_samples:
             return
         rejected.append({
@@ -135,62 +135,49 @@ def collect_rejected_scenarios(
             "side": side,
             "strike": float(strike),
             "expiry": str(expiry),
-            "reason_code": reason_code,
+            "reason_code": code,
             "reason": reason,
             **fields,
         })
 
-    def selected_rows(column: str) -> pd.DataFrame:
+    def rows(column: str) -> pd.DataFrame:
         if column not in scan.columns:
             return scan.iloc[0:0]
-        return scan.loc[pd.Series(scan[column], index=scan.index).fillna(False).astype(bool)]
+        return scan.loc[scan[column].fillna(False).astype(bool)]
 
-    for _, row in selected_rows("rsi_30_reclaim_blocked").head(max_samples).iterrows():
+    blocked = rows("rsi_30_reclaim_blocked")
+    for _, row in blocked.iterrows():
         add(
-            row, "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
-            f"{side} option RSI touched/reclaimed 30 while the opposite-side RSI was at/above {opposite_rsi_block}.",
+            row,
+            "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_ABOVE_60",
+            f"{side} RSI reclaimed above 30 on a green candle, but the opposite option RSI was greater than {opposite_rsi_block}.",
             selected_option_rsi=float(row["option_rsi"]),
             opposite_option_rsi=float(row["opposite_option_rsi"]),
         )
 
-    missing = selected_rows("opposite_rsi_missing_signal")
-    for _, row in missing.head(max_samples - len(rejected)).iterrows():
+    missing = rows("opposite_rsi_missing_signal")
+    for _, row in missing.iterrows():
         add(
-            row, "OPPOSITE_SIDE_DATA_UNAVAILABLE",
-            "Same-strike, same-expiry opposite CE/PE RSI data is unavailable; entry was blocked.",
-        )
-
-    veto = selected_rows("opposite_rsi_rejected_signal")
-    for _, row in veto.head(max_samples - len(rejected)).iterrows():
-        add(
-            row, "OPPOSITE_SIDE_RSI_60_VETO",
-            f"{side} candidate was rejected because the opposite-side RSI was at/above {opposite_rsi_block}.",
+            row,
+            "OPPOSITE_SIDE_RSI_MISSING_OR_STALE",
+            "The same-strike, same-expiry opposite option RSI was missing or more than 60 seconds stale; entry blocked.",
             selected_option_rsi=float(row["option_rsi"]),
-            opposite_option_rsi=float(row["opposite_option_rsi"]),
         )
 
-    for _, row in selected_rows("premium_rejected_signal").head(max_samples - len(rejected)).iterrows():
+    red_reclaim = scan[
+        scan["option_rsi_30_reclaim"].fillna(False)
+        & ~scan["green_candle"].fillna(False)
+    ]
+    for _, row in red_reclaim.iterrows():
         add(
-            row, "SIGNAL_PREMIUM_BELOW_FLOOR",
-            f"Signal candle premium was below ₹{min_option_premium:.2f}; the next-open entry is checked separately.",
-            option_premium=float(row["option_close"]),
-            minimum_option_premium=float(min_option_premium),
+            row,
+            "RSI_30_RECLAIM_CANDLE_NOT_GREEN",
+            f"{side} RSI reclaimed above 30, but the signal candle was not green (close must be greater than open).",
+            selected_option_rsi=float(row["option_rsi"]),
+            option_open=float(row["option_open"]),
+            option_close=float(row["option_close"]),
         )
 
-    candidates = selected_rows("buy_signal")
-    for idx, row in candidates.iterrows():
-        entry_idx = int(idx) + 1
-        if entry_idx >= len(scan) or len(rejected) >= max_samples:
-            continue
-        entry_open = float(scan.loc[entry_idx, "option_open"])
-        if entry_open < min_option_premium:
-            entry_row = scan.loc[entry_idx]
-            add(
-                entry_row, "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
-                f"Next-candle entry open ₹{entry_open:.2f} was below ₹{min_option_premium:.2f}; order rejected.",
-                option_premium=entry_open,
-                minimum_option_premium=float(min_option_premium),
-            )
     return rejected
 
 
@@ -206,92 +193,116 @@ def simulate_trade(
     exit_rsi: float = 60.0,
     min_entry_premium: float = 0.0,
 ) -> dict | None:
-    """One-position option-buy replay: initial stop, RSI-50 cost stop, RSI-60 exit."""
-    if frame.empty or not frame["buy_signal"].any():
+    """RSI-only trade lifecycle: signal-close entry, RSI-50 breakeven, RSI-60 exit.
+
+    The initial protective premium stop is a risk control; it is not an entry
+    indicator. No price targets, partial exits, EMA/VWAP or volume/OI filters.
+    """
+    if frame.empty or "buy_signal" not in frame or not frame["buy_signal"].fillna(False).any():
         return None
     if lots < 1 or lot_size < 1 or stop_loss_pct <= 0:
         raise ValueError("lots, lot_size and stop_loss_pct must be positive")
-    if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0 or min_entry_premium < 0:
-        raise ValueError("Slippage, charges and premium floor cannot be negative")
+    if slippage_points_per_side < 0 or charges_per_lot_round_trip < 0:
+        raise ValueError("Slippage and charges cannot be negative")
     if not 0 < breakeven_rsi < exit_rsi <= 100:
         raise ValueError("RSI levels must satisfy 0 < breakeven_rsi < exit_rsi <= 100")
 
-    signal_idx = int(frame.index[frame["buy_signal"]][0])
-    entry_idx = signal_idx + 1
-    if entry_idx >= len(frame):
-        return None
-    entry_row = frame.loc[entry_idx]
-    open_field = "option_open" if "option_open" in frame.columns else "option_close"
-    entry = float(entry_row[open_field]) + slippage_points_per_side
-    if not np.isfinite(entry) or entry <= 0 or entry < min_entry_premium:
+    data = frame.reset_index(drop=True)
+    signal_idx = int(np.flatnonzero(data["buy_signal"].fillna(False).to_numpy())[0])
+    entry_row = data.loc[signal_idx]
+    entry = float(entry_row.get("option_close", entry_row.get("close"))) + slippage_points_per_side
+    if not np.isfinite(entry) or entry <= 0:
         return None
 
+    signal_timestamp = pd.to_datetime(entry_row["timestamp"], utc=True, errors="coerce")
+    entry_close_time = (signal_timestamp + pd.Timedelta(minutes=1)).isoformat()
     stop = entry * (1 - stop_loss_pct / 100)
     remaining = lots
     fills = []
     breakeven_triggered = False
     breakeven_time = None
-    exit_idx = len(frame) - 1
+    exit_idx = len(data) - 1
     final_reason = "SESSION_END"
 
-    for idx in range(entry_idx, len(frame)):
-        row = frame.loc[idx]
-        low = float(row["option_low"])
-        close = float(row["option_close"])
+    # The signal candle is the fill candle. Risk management begins on the
+    # following complete one-minute candle, avoiding look-ahead into its low.
+    for idx in range(signal_idx + 1, len(data)):
+        row = data.loc[idx]
+        low = float(row.get("option_low", row.get("low")))
+        close = float(row.get("option_close", row.get("close")))
+        open_price = float(row.get("option_open", row.get("open")))
+        timestamp = pd.to_datetime(row["timestamp"], utc=True, errors="coerce")
+        bar_close_time = (timestamp + pd.Timedelta(minutes=1)).isoformat()
 
-        # A stop established before this candle is checked first. A stop moved
-        # to entry after an RSI-50 close is active from the following candle.
-        if remaining and low <= stop:
-            fill = stop - slippage_points_per_side
+        if remaining and np.isfinite(low) and low <= stop:
+            # Account for a gap below a resting stop on a long option.
+            raw_fill = min(stop, open_price) if np.isfinite(open_price) else stop
+            fill = raw_fill - slippage_points_per_side
             reason = "BREAKEVEN_STOP" if breakeven_triggered and stop >= entry else "STOP_LOSS"
-            fills.append({
-                "timestamp": str(row["timestamp"]), "price": fill,
-                "lots": remaining, "reason": reason,
-            })
+            fills.append({"timestamp": bar_close_time, "price": fill, "lots": remaining, "reason": reason})
             remaining = 0
             exit_idx = idx
             final_reason = reason
             break
 
         option_rsi = pd.to_numeric(pd.Series([row.get("option_rsi")]), errors="coerce").iloc[0]
-        if remaining and pd.notna(option_rsi) and float(option_rsi) >= exit_rsi:
+        previous_rsi = pd.to_numeric(pd.Series([row.get("option_rsi_previous")]), errors="coerce").iloc[0]
+        if pd.isna(previous_rsi) and idx > 0:
+            previous_rsi = pd.to_numeric(pd.Series([data.loc[idx - 1].get("option_rsi")]), errors="coerce").iloc[0]
+        rsi_exit = pd.notna(previous_rsi) and pd.notna(option_rsi) and float(previous_rsi) < exit_rsi <= float(option_rsi)
+
+        if remaining and rsi_exit:
             fill = close - slippage_points_per_side
             fills.append({
-                "timestamp": str(row["timestamp"]), "price": fill,
-                "lots": remaining, "reason": f"RSI_{int(exit_rsi)}_EXIT",
+                "timestamp": bar_close_time,
+                "price": fill,
+                "lots": remaining,
+                "reason": f"RSI_{int(exit_rsi)}_EXIT",
             })
             remaining = 0
             exit_idx = idx
             final_reason = f"RSI_{int(exit_rsi)}_EXIT"
             break
 
-        # Reaching/touching RSI 50 moves the stop for the full quantity to entry.
+        # RSI 50 moves the whole position's protective stop to cost. The new
+        # stop becomes active from the next one-minute candle.
         if remaining and not breakeven_triggered and pd.notna(option_rsi) and float(option_rsi) >= breakeven_rsi:
             stop = max(stop, entry)
             breakeven_triggered = True
-            breakeven_time = str(row["timestamp"])
+            breakeven_time = bar_close_time
 
     if remaining:
-        row = frame.loc[exit_idx]
-        fill = float(row["option_close"]) - slippage_points_per_side
+        row = data.loc[exit_idx]
+        close = float(row.get("option_close", row.get("close")))
+        timestamp = pd.to_datetime(row["timestamp"], utc=True, errors="coerce")
         fills.append({
-            "timestamp": str(row["timestamp"]), "price": fill,
-            "lots": remaining, "reason": "SESSION_END",
+            "timestamp": (timestamp + pd.Timedelta(minutes=1)).isoformat(),
+            "price": close - slippage_points_per_side,
+            "lots": remaining,
+            "reason": "SESSION_END",
         })
 
-    held = frame.loc[entry_idx:exit_idx]
-    mfe = float(pd.to_numeric(held["option_high"], errors="coerce").max() - entry)
-    mae = max(0.0, float(entry - pd.to_numeric(held["option_low"], errors="coerce").min()))
+    held = data.loc[signal_idx + 1:exit_idx]
+    if held.empty:
+        held = data.loc[[signal_idx]]
+    highs = pd.to_numeric(held.get("option_high", held.get("high")), errors="coerce")
+    lows = pd.to_numeric(held.get("option_low", held.get("low")), errors="coerce")
+    mfe = max(0.0, float(highs.max() - entry))
+    mae = max(0.0, float(entry - lows.min()))
     points_lots = sum((float(fill["price"]) - entry) * int(fill["lots"]) for fill in fills)
     gross = points_lots * lot_size
     charges = lots * charges_per_lot_round_trip
+    last_row = data.loc[exit_idx]
+    exit_timestamp = pd.to_datetime(last_row["timestamp"], utc=True, errors="coerce")
     return {
         "side": str(entry_row.get("side", "UNKNOWN")),
-        "signal_bar_time": str(frame.loc[signal_idx, "timestamp"]),
-        "signal_time": (pd.to_datetime(frame.loc[signal_idx, "timestamp"], utc=True) + pd.Timedelta(minutes=1)).isoformat(),
-        "entry_time": str(entry_row["timestamp"]),
+        "signal_bar_time": str(entry_row["timestamp"]),
+        "signal_time": entry_close_time,
+        "entry_time": entry_close_time,
         "entry_price": round(entry, 4),
-        "exit_time": str(frame.loc[exit_idx, "timestamp"]),
+        "entry_rsi": float(entry_row["option_rsi"]) if pd.notna(entry_row.get("option_rsi")) else None,
+        "exit_time": (exit_timestamp + pd.Timedelta(minutes=1)).isoformat(),
+        "exit_rsi": float(last_row["option_rsi"]) if pd.notna(last_row.get("option_rsi")) else None,
         "exit_reason": final_reason,
         "exit_fills": fills,
         "lots": lots,
@@ -299,7 +310,7 @@ def simulate_trade(
         "quantity": lots * lot_size,
         "stop_loss_pct": stop_loss_pct,
         "breakeven_rsi": breakeven_rsi,
-        "exit_rsi": exit_rsi,
+        "exit_rsi_level": exit_rsi,
         "breakeven_triggered": breakeven_triggered,
         "breakeven_time": breakeven_time,
         "mfe_points": round(mfe, 4),
