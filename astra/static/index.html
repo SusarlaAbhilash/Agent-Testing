@@ -115,7 +115,7 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
 <script>
 const el=id=>document.getElementById(id);let contracts=[];let availableDates=[];
-async function api(url){const r=await fetch(url),d=await r.json();if(!r.ok)throw new Error(d.detail||d.error||("HTTP "+r.status));return d}
+async function api(url,options={}){const r=await fetch(url,options),d=await r.json();if(!r.ok)throw new Error(d.detail||d.error||("HTTP "+r.status));return d}
 function draw(id,rows,color){const svg=el(id);if(!rows||!rows.length){svg.innerHTML='<text x="450" y="140" text-anchor="middle" fill="#9aa9c3">No candles available</text>';return}
 const vals=rows.map(x=>Number(x.close)).filter(Number.isFinite);if(!vals.length)return;const min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;
 const pts=vals.map((v,i)=>(30+i*840/Math.max(1,vals.length-1))+','+(255-(v-min)/range*220)).join(' ');
@@ -344,13 +344,34 @@ function renderOiRankings(rows){
 function selected(){return contracts.find(x=>x.instrument_key===el('contract').value)}
 function error(e){el('message').textContent=e.message||String(e)}
 function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function waitForOptionIndex(){
+ let state=await api('/api/index/status');
+ if(state.state==='not_started')state=await api('/api/index/build',{method:'POST'});
+ const deadline=Date.now()+30*60*1000;
+ while(Date.now()<deadline){
+  if(state.ready||state.state==='ready'){
+   el('rangeStatus').textContent=state.message||'Historical option index is ready. Date-range tools are enabled.';
+   return state;
+  }
+  if(state.state==='failed')throw new Error((state.message||'Option index build failed. ')+' '+(state.error||''));
+  el('rangeStatus').textContent=(state.message||'Preparing historical option data…')+' '+Math.floor(state.elapsed_seconds||0)+'s';
+  el('health').textContent='Historical index: '+state.state+' · this page will unlock automatically when preparation finishes.';
+  await sleep(2000);
+  state=await api('/api/index/status');
+ }
+ throw new Error('Historical option index is still building after 30 minutes. Check .astra/logs and /api/index/status.');
+}
 async function loadDates(){try{const results=await Promise.all([api('/api/dates'),api('/api/health'),api('/api/capabilities')]),d=results[0],h=results[1],c=results[2];
 availableDates=d.dates;
 el('date').innerHTML=d.dates.map(x=>'<option value="'+x+'">'+x+'</option>').join('');
 if(d.dates.length){el('rangeEnd').value=d.dates[d.dates.length-1];el('periodPreset').value='1';applyPeriodPreset();}
-el('rangeStatus').textContent=h.options_parquet_indexed?'Date-partitioned Parquet index detected. Range backtest is enabled.':'Run python scripts/build_option_index.py once after git lfs pull to enable fast date-range backtests.';
-el('health').textContent='Dataset: '+h.status+' · '+h.spot_dates+' spot dates · '+h.dataset_first_date+' → '+h.dataset_last_date+(h.options_parquet_indexed?' · Parquet indexed':' · source CSV mode');
-el('capabilities').innerHTML='<b>Implemented</b><br>'+c.implemented.join('<br>')+'<br><br><b>Not available in source</b><br>'+c.not_available_in_source_data.join('<br>');await loadContracts()}catch(e){error(e);el('health').textContent='Dataset not ready'}}
+el('capabilities').innerHTML='<b>Implemented</b><br>'+c.implemented.join('<br>')+'<br><br><b>Not available in source</b><br>'+c.not_available_in_source_data.join('<br>');
+await waitForOptionIndex();
+const ready=await api('/api/health');
+el('rangeStatus').textContent=ready.options_parquet_indexed?'Date-partitioned Parquet index detected. Range backtest is enabled.':'Historical option index is not ready.';
+el('health').textContent='Dataset: '+ready.status+' · '+ready.spot_dates+' spot dates · '+ready.dataset_first_date+' → '+ready.dataset_last_date+(ready.options_parquet_indexed?' · Parquet indexed':' · index unavailable');
+await loadContracts()}catch(e){error(e);el('health').textContent='Dataset not ready'}}
 async function loadContracts(){try{el('message').textContent='';const d=await api('/api/strikes?trade_date='+el('date').value+'&option_type='+el('side').value);contracts=d.contracts;el('contract').disabled=!contracts.length;
 el('contract').innerHTML=contracts.length?contracts.map(c=>'<option value="'+c.instrument_key+'">'+c.strike+' '+c.option_type+' · '+c.expiry+' · '+c.candle_count+' candles</option>').join(''):'<option>No actual contracts for this date/side</option>';if(contracts.length)await loadCharts();else clearCharts()}catch(e){error(e)}}
 async function loadCharts(){try{const c=selected();if(!c)return;const d=el('date').value,results=await Promise.all([api('/api/candles/spot?trade_date='+d),api('/api/candles/option?trade_date='+d+'&instrument_key='+encodeURIComponent(c.instrument_key))]);
