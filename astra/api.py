@@ -325,6 +325,6 @@ def walk_forward_research(
 def capabilities():
     return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
         "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract paper replay", "date-range ATM/expiry-aware paper backtest", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
+        "single-contract and date-range paper backtests", "RSI 30 reclaim entry trigger", "RSI 50 cost-to-cost stop management", "RSI 60 remaining-position exit", "same-strike CE/PE opposite RSI veto", "automatic mapped-strike scanner and rejection journal", "minimum option premium filter", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
         "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
         "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}
