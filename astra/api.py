@@ -66,17 +66,25 @@ def option_candles(trade_date: date = Query(...), instrument_key: str = Query(..
 
 
 @app.get("/api/chain/snapshot")
-def chain_snapshot(trade_date: date = Query(...), timestamp: str = Query(..., min_length=10)):
+def chain_snapshot(
+    trade_date: date = Query(...),
+    timestamp: str = Query(..., min_length=10),
+    expiry: date | None = Query(None),
+):
     _require_option_index()
-    mapped = catalog.mapping
-    rows = mapped[mapped["trade_date"].astype(str).str[:10] == trade_date.isoformat()]
-    if rows.empty or pd.isna(rows.iloc[0].get("expiry")):
-        raise HTTPException(status_code=404, detail="Exact daily expiry is missing from the ATM mapping.")
-    expiry_value = pd.to_datetime(rows.iloc[0]["expiry"], errors="coerce")
-    if pd.isna(expiry_value):
-        raise HTTPException(status_code=404, detail="Daily mapped expiry is invalid.")
+    if expiry is None:
+        mapped = catalog.mapping
+        rows = mapped[mapped["trade_date"].astype(str).str[:10] == trade_date.isoformat()]
+        if rows.empty or pd.isna(rows.iloc[0].get("expiry")):
+            raise HTTPException(status_code=404, detail="Exact daily expiry is missing from the ATM mapping.")
+        expiry_value = pd.to_datetime(rows.iloc[0]["expiry"], errors="coerce")
+        if pd.isna(expiry_value):
+            raise HTTPException(status_code=404, detail="Daily mapped expiry is invalid.")
+        expiry_text = expiry_value.date().isoformat()
+    else:
+        expiry_text = expiry.isoformat()
     try:
-        return catalog.option_chain_snapshot(trade_date.isoformat(), timestamp, expiry_value.date().isoformat())
+        return catalog.option_chain_snapshot(trade_date.isoformat(), timestamp, expiry_text)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
