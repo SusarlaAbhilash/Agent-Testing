@@ -31,12 +31,15 @@ jobs:
           from pathlib import Path
           import re
 
-          html = Path("astra/static/index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
-          if not scripts:
-              raise SystemExit("No inline dashboard script found.")
-          Path(".astra-dashboard-check.js").write_text("\n".join(scripts), encoding="utf-8")
+          for page in ("astra/static/index.html", "astra/static/testing.html"):
+              html = Path(page).read_text(encoding="utf-8")
+              scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+              if not scripts:
+                  raise SystemExit(f"No inline dashboard script found in {page}.")
+              output = Path(".") / (Path(page).stem + "-check.js")
+              output.write_text("\n".join(scripts), encoding="utf-8")
           PY
-          node --check .astra-dashboard-check.js
+          node --check index-check.js
+          node --check testing-check.js
       - name: Run unit tests
         run: python -m pytest -q
