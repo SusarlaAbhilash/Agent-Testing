@@ -109,7 +109,11 @@ def build_signal_frame(
     frame["ema_spread_pct"] = spread
     frame["atr_expansion_ratio"] = atr_ratio
     frame["opposite_rsi_veto"] = pd.to_numeric(frame["opposite_option_rsi"], errors="coerce") >= opposite_rsi_block
-    frame["rsi_30_reclaim_blocked"] = frame["option_rsi_30_reclaim"] & frame["opposite_rsi_veto"]
+    frame["option_rsi_30_touch"] = selected_rsi <= 30
+    frame["rsi_30_reclaim_blocked"] = (
+        (frame["option_rsi_30_reclaim"] | frame["option_rsi_30_touch"])
+        & frame["opposite_rsi_veto"]
+    )
     frame["minimum_premium_ok"] = pd.to_numeric(frame["option_close"], errors="coerce") >= min_option_premium
     frame["candidate_signal"] = (regime_ok & trend & breakout & rsi_ok & premium_momentum & volume_ok & oi_ok).fillna(False)
     frame["premium_rejected_signal"] = frame["candidate_signal"] & ~frame["minimum_premium_ok"]
@@ -297,7 +301,13 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
     mapping = mapping[mapping["trade_date"].notna()
                       & (mapping["trade_date"] >= start_date.isoformat())
                       & (mapping["trade_date"] <= end_date.isoformat())].sort_values("trade_date")
-    trades, skipped = [], []
+    trades, skipped, rejected_scenarios = [], [], []
+    rejection_counts = {
+        "rsi_30_opposite_side_trap": 0,
+        "opposite_side_rsi_veto": 0,
+        "entry_premium_below_floor": 0,
+        "no_complete_entry_confirmation": 0,
+    }
 
     for row in mapping.to_dict("records"):
         day = row["trade_date"]
@@ -339,6 +349,22 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         except ValueError as exc:
             skipped.append({"trade_date": day, "reason": str(exc), "instrument_key": contract["instrument_key"]})
             continue
+        if not scan.empty:
+            trap_rows = scan[scan["rsi_30_reclaim_blocked"]]
+            if not trap_rows.empty:
+                rejection_counts["rsi_30_opposite_side_trap"] += int(len(trap_rows))
+                event = trap_rows.iloc[0]
+                rejected_scenarios.append({
+                    "trade_date": day, "timestamp": str(event["timestamp"]), "side": option_type,
+                    "strike": strike, "expiry": expiry,
+                    "selected_option_rsi": float(event["option_rsi"]),
+                    "opposite_option_rsi": float(event["opposite_option_rsi"]),
+                    "reason_code": "RSI_30_RECLAIM_BLOCKED_OPPOSITE_RSI_60",
+                    "reason": f"{option_type} RSI touched/reclaimed 30 while opposite-side RSI was at/above {opposite_rsi_block}; entry rejected.",
+                })
+            veto_rows = scan[scan["opposite_rsi_rejected_signal"]]
+            if not veto_rows.empty:
+                rejection_counts["opposite_side_rsi_veto"] += int(len(veto_rows))
         lot_size = int(contract["lot_size"] or 0)
         if lot_size <= 0:
             skipped.append({"trade_date": day, "reason": "Manifest has no valid lot size.", "instrument_key": contract["instrument_key"]})
@@ -351,7 +377,22 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                                breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
                                min_entry_premium=min_option_premium)
         if trade is None:
-            skipped.append({"trade_date": day, "reason": "No complete ASTRA entry signal in selected contract session.",
+            if not scan.empty and scan["buy_signal"].any():
+                signal_idx = int(scan.index[scan["buy_signal"]][0])
+                entry_idx = signal_idx + 1
+                if entry_idx < len(scan) and float(scan.loc[entry_idx, "option_open"]) < min_option_premium:
+                    rejection_counts["entry_premium_below_floor"] += 1
+                    rejected_scenarios.append({
+                        "trade_date": day, "timestamp": str(scan.loc[entry_idx, "timestamp"]),
+                        "side": option_type, "strike": strike, "expiry": expiry,
+                        "option_premium": float(scan.loc[entry_idx, "option_open"]),
+                        "minimum_option_premium": min_option_premium,
+                        "reason_code": "ENTRY_OPEN_BELOW_PREMIUM_FLOOR",
+                        "reason": f"Next-candle entry open is below ₹{min_option_premium:.2f}; entry rejected.",
+                    })
+            if not scan.empty and not scan["buy_signal"].any():
+                rejection_counts["no_complete_entry_confirmation"] += 1
+            skipped.append({"trade_date": day, "reason": "No complete ASTRA entry signal or entry eligibility in selected contract session.",
                             "strike": strike, "expiry": expiry})
             continue
         trade.update({"trade_date": day, "instrument_key": contract["instrument_key"],
@@ -385,6 +426,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
                        "opposite_rsi_block": opposite_rsi_block,
                        "breakeven_rsi": breakeven_rsi, "exit_rsi": exit_rsi},
         "trades": trades, "skipped": skipped,
+        "rejection_counts": rejection_counts, "rejected_scenarios": rejected_scenarios,
         "limitations": [
             "One trade maximum per trading day; the first complete signal is taken.",
             "Minute OHLC cannot establish intrabar event ordering; when stop and target both touch, stop is assumed first.",
