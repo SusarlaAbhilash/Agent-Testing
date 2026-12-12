@@ -36,6 +36,7 @@ class Signal:
     option_rsi_30_reclaim: bool = False
     option_rsi_30_touch: bool = False
     opposite_rsi_veto: bool = False
+    opposite_rsi_available: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -143,7 +144,8 @@ def analyze_latest(
     option_rsi_30_reclaim = _finite(previous_option_rsi) and _finite(option_rsi) and previous_option_rsi < 30 <= option_rsi
     option_rsi_30_touch = _finite(option_rsi) and option_rsi <= 30
     option_rsi_ok = option_rsi_30_reclaim
-    opposite_rsi_veto = _finite(opposite_option_rsi) and opposite_option_rsi >= opposite_rsi_block
+    opposite_rsi_available = _finite(opposite_option_rsi)
+    opposite_rsi_veto = opposite_rsi_available and opposite_option_rsi >= opposite_rsi_block
     volume_ok = _finite(relvol) and relvol >= 1.10
     # Treat rising OI as long buildup only when the selected option premium rises too.
     oi_ok = (_finite(oi_change) and _finite(premium_change) and _finite(last_o.oi)
@@ -181,6 +183,8 @@ def analyze_latest(
         reasons.append("Selected option premium is not above its 9-period EMA.")
     if not option_rsi_ok:
         reasons.append("Selected option RSI has not crossed upward through 30 after being below 30.")
+    if not opposite_rsi_available:
+        reasons.append("Trade rejected: same-strike, same-expiry opposite CE/PE RSI data is unavailable.")
     if opposite_rsi_veto:
         reasons.append(f"Trade rejected: opposite-side option RSI is at/above {opposite_rsi_block}.")
     if not volume_ok:
@@ -189,7 +193,7 @@ def analyze_latest(
         reasons.append("Selected option does not show simultaneous premium increase and positive OI change (long-buildup filter).")
 
     regime_permits_entry = regime in ("BULLISH", "BEARISH", "VOLATILITY_EXPANSION")
-    passed = regime_permits_entry and side_trend and breakout_ok and rsi_ok and option_momentum and option_rsi_ok and volume_ok and oi_ok and not opposite_rsi_veto
+    passed = regime_permits_entry and side_trend and breakout_ok and rsi_ok and option_momentum and option_rsi_ok and volume_ok and oi_ok and opposite_rsi_available and not opposite_rsi_veto
     diagnostics = {
         "rsi_1m": rsi1,
         "rsi_5m": rsi5,
@@ -205,6 +209,7 @@ def analyze_latest(
         "option_rsi_30_reclaim": bool(option_rsi_30_reclaim),
         "option_rsi_30_touch": bool(option_rsi_30_touch),
         "opposite_rsi_veto": bool(opposite_rsi_veto),
+        "opposite_rsi_available": bool(opposite_rsi_available),
     }
     if passed:
         return Signal(f"BUY_{side}", side, regime, 100, ts, float(last_s.close), float(last_o.close),
