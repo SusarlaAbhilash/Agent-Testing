@@ -21,9 +21,10 @@ def candles(rows=20):
 
 def option_frame(rsi_values, *, green_last=True, timestamps=None):
     count = len(rsi_values)
-    timestamps = timestamps or pd.date_range(
-        "2026-05-04 09:15", periods=count, freq="min", tz="Asia/Kolkata"
-    ).astype(str)
+    if timestamps is None:
+        timestamps = pd.date_range(
+            "2026-05-04 09:15", periods=count, freq="min", tz="Asia/Kolkata"
+        ).astype(str)
     close = [100.0] * count
     open_ = [100.0] * count
     if green_last:
