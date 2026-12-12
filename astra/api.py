@@ -120,9 +120,11 @@ def manual_testing_session(
         raise HTTPException(status_code=422, detail="CE and PE must have the same strike.")
     if str(ce_contract["expiry"])[:10] != str(pe_contract["expiry"])[:10]:
         raise HTTPException(status_code=422, detail="CE and PE must have the same exact expiry.")
-    spot = pd.DataFrame(catalog.spot_candles(day))
-    ce = pd.DataFrame(catalog.option_candles(day, ce_instrument_key))
-    pe = pd.DataFrame(catalog.option_candles(day, pe_instrument_key))
+    spot_reader = getattr(catalog, "spot_history_candles", catalog.spot_candles)
+    option_reader = getattr(catalog, "option_history_candles", catalog.option_candles)
+    spot = pd.DataFrame(spot_reader(day))
+    ce = pd.DataFrame(option_reader(day, ce_instrument_key))
+    pe = pd.DataFrame(option_reader(day, pe_instrument_key))
     if spot.empty or ce.empty or pe.empty:
         raise HTTPException(status_code=404, detail="NIFTY, CE and PE candles must all be present for the selected date.")
     try:
@@ -167,8 +169,10 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
     )
     if selected is None:
         raise HTTPException(status_code=404, detail="Selected instrument key does not match an actual contract of the requested option side on this date.")
-    spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
-    option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
+    spot_reader = getattr(catalog, "spot_history_candles", catalog.spot_candles)
+    option_reader = getattr(catalog, "option_history_candles", catalog.option_candles)
+    spot = pd.DataFrame(spot_reader(trade_date.isoformat()))
+    option = pd.DataFrame(option_reader(trade_date.isoformat(), instrument_key))
     if spot.empty or option.empty:
         raise HTTPException(status_code=404, detail="Spot or option candles are unavailable for this selection.")
     chain_context = None
@@ -182,7 +186,7 @@ def analyze(trade_date: date = Query(...), instrument_key: str = Query(..., min_
             and str(item["expiry"])[:10] == str(selected["expiry"])[:10]
         ), None)
         if opposite_contract is not None:
-            opposite_option = pd.DataFrame(catalog.option_candles(
+            opposite_option = pd.DataFrame(option_reader(
                 trade_date.isoformat(), opposite_contract["instrument_key"]
             ))
         chain_context = catalog.option_chain_snapshot(
@@ -236,8 +240,10 @@ def contract_backtest(
     lot_size = contract.get("lot_size")
     if not lot_size or int(lot_size) <= 0:
         raise HTTPException(status_code=422, detail="Selected contract has no valid historical lot size in the manifest.")
-    spot = pd.DataFrame(catalog.spot_candles(trade_date.isoformat()))
-    option = pd.DataFrame(catalog.option_candles(trade_date.isoformat(), instrument_key))
+    spot_reader = getattr(catalog, "spot_history_candles", catalog.spot_candles)
+    option_reader = getattr(catalog, "option_history_candles", catalog.option_candles)
+    spot = pd.DataFrame(spot_reader(trade_date.isoformat()))
+    option = pd.DataFrame(option_reader(trade_date.isoformat(), instrument_key))
     opposite_side = "PE" if side == "CE" else "CE"
     opposite_contract = next((
         item for item in catalog.available_contracts(trade_date.isoformat(), opposite_side)
@@ -245,7 +251,7 @@ def contract_backtest(
         and str(item["expiry"])[:10] == str(contract["expiry"])[:10]
     ), None)
     opposite_option = (
-        pd.DataFrame(catalog.option_candles(trade_date.isoformat(), opposite_contract["instrument_key"]))
+        pd.DataFrame(option_reader(trade_date.isoformat(), opposite_contract["instrument_key"]))
         if opposite_contract is not None else None
     )
     if spot.empty or option.empty:
@@ -254,6 +260,7 @@ def contract_backtest(
         scan = build_signal_frame(
             spot, option, side, opposite_option=opposite_option,
             min_option_premium=min_option_premium, opposite_rsi_block=opposite_rsi_block,
+            session_date=trade_date.isoformat(),
         )
         trade = simulate_trade(
             scan, lots=lots, lot_size=int(lot_size), stop_loss_pct=stop_loss_pct,
