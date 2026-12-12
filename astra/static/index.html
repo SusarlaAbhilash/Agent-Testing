@@ -264,7 +264,6 @@ function renderRangeDashboard(r){
 }
 function renderAutoDashboard(r){
  const trades=r.trades||[];
- const params=Object.assign({},r.parameters||{},{min_option_premium:r.min_option_premium,opposite_rsi_block:r.opposite_rsi_block,breakeven_rsi:r.breakeven_rsi,exit_rsi:r.exit_rsi});
  return '<div class="result-view">'+resultHeading("Automatic mapped-strike scan",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
   renderKpis([
    {label:"Net P&L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
@@ -449,7 +448,6 @@ async function backtest(){
   const params=new URLSearchParams({
    trade_date:el('date').value,instrument_key:c.instrument_key,side:el('side').value,
    lots:el('lots').value,stop_loss_pct:el('stopPct').value,
-   min_option_premium:el('minOptionPremium').value,
    breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value,
    opposite_rsi_block:'60'
   });
@@ -491,7 +489,6 @@ async function runRange(){
    start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
    option_type:el('side').value,strike_offset:el('strikeOffset').value,
    lots:el('lots').value,stop_loss_pct:el('stopPct').value,
-   min_option_premium:el('minOptionPremium').value,
    breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value
   });
   el('rangeResult').innerHTML='<div class="result-empty">Scanning the selected daily ATM contracts for RSI-only entries…</div>';
@@ -505,7 +502,6 @@ async function runAuto(){
    start_date:el('rangeStart').value,end_date:el('rangeEnd').value,
    option_type:el('autoSide').value,lots:el('lots').value,
    stop_loss_pct:el('stopPct').value,
-   min_option_premium:el('minOptionPremium').value,breakeven_rsi:el('rsiBreakeven').value,
    exit_rsi:el('rsiExit').value,opposite_rsi_block:'60'
   });
   el('autoResult').innerHTML='<div class="result-empty">Scanning mapped strikes for RSI-30 green-candle entries and paired opposite-side RSI confirmation…</div>';
