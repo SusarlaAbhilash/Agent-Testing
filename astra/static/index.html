@@ -13,6 +13,53 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 .content{display:grid;gap:16px}.chartbox{height:300px;background:#0c1425;border:1px solid var(--line);border-radius:10px;padding:10px}.chartbox svg{width:100%;height:100%}.twocol{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .signal{border:1px solid var(--line);background:#0d1628;border-radius:12px;padding:16px}.signal .state{font-size:23px;font-weight:800;margin:6px 0}.signal.no .state{color:var(--amber)}.signal.yes .state{color:var(--green)}
 .reason{padding:5px 0;border-bottom:1px solid #26344b;color:#c4d0e5}.warning{color:var(--amber);font-size:12px;padding-top:7px}.error{color:var(--red);font-size:12px;white-space:pre-wrap}.footer{color:var(--muted);font-size:11px;text-align:center;padding:24px}
+
+.result-view{display:grid;gap:14px;min-width:0}
+.result-empty{padding:18px;border:1px dashed #34445f;border-radius:10px;color:var(--muted);background:#0d1628}
+.result-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.result-heading h3{font-size:17px;margin:2px 0 0}.eyebrow{font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.result-pill{display:inline-flex;align-items:center;border:1px solid #34445f;background:#0d1628;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;color:var(--muted)}
+.result-pill.good{border-color:#286e59;color:var(--green)}.result-pill.warn{border-color:#7b6538;color:var(--amber)}.result-pill.bad{border-color:#783d4a;color:var(--red)}
+.result-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.metric-card{background:#0d1628;border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
+.metric-card small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+.metric-card strong{display:block;font-size:20px;line-height:1.25;margin-top:7px;overflow-wrap:anywhere}
+.metric-card .positive{color:var(--green)}.metric-card .negative{color:var(--red)}.metric-card .neutral{color:var(--text)}
+.result-section{background:#0d1628;border:1px solid var(--line);border-radius:11px;padding:14px;min-width:0}
+.result-section h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#c4d0e5;margin:0 0 12px}
+.result-section p{color:var(--muted);margin:0}
+.result-two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-width:0}
+.table-scroll{width:100%;overflow-x:auto;border:1px solid #26344b;border-radius:9px}
+.result-table{width:100%;border-collapse:collapse;font-size:12px;min-width:640px}
+.result-table th{background:#131f35;color:#9fb2d1;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
+.result-table td,.result-table th{padding:10px 11px;border-bottom:1px solid #26344b;vertical-align:top}
+.result-table tbody tr:last-child td{border-bottom:0}.result-table tbody tr:hover{background:#142039}
+.result-table .positive{color:var(--green);font-weight:700}.result-table .negative{color:var(--red);font-weight:700}
+.table-empty{padding:15px;color:var(--muted);font-size:12px}
+.result-chart{height:230px;border:1px solid #26344b;border-radius:9px;background:#0a1221;padding:8px}
+.result-chart svg{width:100%;height:100%;display:block}
+.chart-legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin-top:8px}
+.legend-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.rejection-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.rejection-card{border:1px solid #293750;border-radius:8px;padding:9px;background:#101a2d}
+.rejection-card small{display:block;color:var(--muted);font-size:10px;line-height:1.35}
+.rejection-card strong{display:block;font-size:18px;margin-top:3px}
+.result-details{border:1px solid #293750;border-radius:9px;background:#0d1628;padding:11px 13px}
+.result-details summary{cursor:pointer;font-size:12px;font-weight:700;color:#c4d0e5}
+.result-details[open] summary{margin-bottom:12px}
+.result-note{padding:11px 12px;border-radius:8px;border:1px solid #655434;background:#231e15;color:#f4cb83;font-size:12px}
+.result-note.success{border-color:#285f50;background:#10241f;color:#8de0be}
+.result-note.danger{border-color:#713c49;background:#28171d;color:#ff9aa4}
+.parameter-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.parameter-item{display:flex;justify-content:space-between;gap:12px;padding:8px 9px;background:#111c30;border-radius:7px;font-size:11px}
+.parameter-item span:first-child{color:var(--muted)}.parameter-item span:last-child{text-align:right;font-weight:650;overflow-wrap:anywhere}
+.fold-status{font-weight:800}.fold-status.tested{color:var(--green)}.fold-status.no-trade{color:var(--amber)}
+.contract-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.pair-card{padding:11px;border:1px solid #293750;border-radius:9px;background:#111c30}
+.pair-card small{display:block;color:var(--muted);font-size:10px}.pair-card strong{display:block;font-size:17px;margin:3px 0}
+@media(max-width:1050px){.result-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.result-metrics,.rejection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.result-two-col,.contract-pair,.parameter-list{grid-template-columns:1fr}.metric-card strong{font-size:17px}}
+
 @media(max-width:900px){.grid{grid-template-columns:1fr}.statgrid{grid-template-columns:repeat(2,1fr)}.twocol{grid-template-columns:1fr}header{padding:16px}main{padding:14px}}
 </style></head><body>
 <header><div><div class="brand">ASTRA<span> / NIFTY</span></div><div class="sub">Options intelligence · Historical research terminal</div></div><div class="pill">PAPER / RESEARCH ONLY · LIVE ORDERS DISABLED</div></header>
@@ -55,16 +102,16 @@ select,button,input[type=date],input[type=number]{font:inherit;color:var(--text)
 <div class="panel"><h2>HISTORICAL OPTION CHAIN · SELECTED EXPIRY</h2>
 <div id="chainSummary" class="muted">Choose a date and contract to load the as-of chain.</div>
 <div><strong>Selected strike · CE / PE comparison</strong><div id="pairSummary" class="muted">—</div></div>
-<div class="twocol"><div><strong>Highest CE OI strikes</strong><pre id="topCeOi" class="muted">—</pre></div>
-<div><strong>Highest PE OI strikes</strong><pre id="topPeOi" class="muted">—</pre></div></div>
+<div class="twocol"><div><strong>Highest CE OI strikes</strong><div id="topCeOi" class="table-empty">No CE OI ranking loaded.</div></div>
+<div><strong>Highest PE OI strikes</strong><div id="topPeOi" class="table-empty">No PE OI ranking loaded.</div></div></div>
 <div class="warning">OI, OI change and volume are derived from actual minute candles. This is not live bid/ask, IV or Greeks data.</div>
 </div>
 <div class="twocol"><div class="signal no" id="signal"><div class="muted">ASTRA FILTER RESULT</div><div class="state">NO TRADE</div><div id="reasons" class="muted">Choose a date and actual contract, then analyze.</div></div>
 <div class="panel"><h2>DATA COVERAGE</h2><div id="capabilities" class="muted">Loading capabilities…</div><div class="warning">Historical bid/ask, IV and Greeks are absent from provided candles. ASTRA marks them unavailable rather than fabricating them.</div></div></div>
-<div class="panel"><h2>SINGLE-CONTRACT PAPER REPLAY</h2><pre id="backtestResult" class="muted">No replay has been run.</pre></div>
-<div class="panel"><h2>DATE-RANGE BACKTEST · TRADE JOURNAL & MFE/MAE</h2><pre id="rangeResult" class="muted">No range backtest has been run.</pre></div>
-<div class="panel"><h2>AUTOMATIC BACKTEST · SELECTED STRIKES & REJECTIONS</h2><pre id="autoResult" class="muted">No automatic scan has been run.</pre></div>
-<div class="panel"><h2>WALK-FORWARD · UNSEEN TEST WINDOWS</h2><pre id="walkForwardResult" class="muted">No walk-forward research has been run.</pre></div></section></div>
+<div class="panel"><h2>SINGLE-CONTRACT PAPER REPLAY</h2><div id="backtestResult" class="result-empty">Run a single-contract paper replay to see the trade summary and execution details.</div></div>
+<div class="panel"><h2>DATE-RANGE BACKTEST · TRADE JOURNAL & MFE/MAE</h2><div id="rangeResult" class="result-empty">Run a date-range backtest to see performance metrics, an equity view, and the trade journal.</div></div>
+<div class="panel"><h2>AUTOMATIC BACKTEST · SELECTED STRIKES & REJECTIONS</h2><div id="autoResult" class="result-empty">Run the automatic strike scan to see selected trades, skipped sessions, and rejected setups.</div></div>
+<div class="panel"><h2>WALK-FORWARD · UNSEEN TEST WINDOWS</h2><div id="walkForwardResult" class="result-empty">Run walk-forward research to compare training selections with later unseen test windows.</div></div></section></div>
 <div class="footer">Research and paper testing only. ASTRA does not place trades or provide investment advice. Historical results do not predict future performance.</div></main>
 <script>
 const el=id=>document.getElementById(id);let contracts=[];let availableDates=[];
@@ -73,6 +120,227 @@ function draw(id,rows,color){const svg=el(id);if(!rows||!rows.length){svg.innerH
 const vals=rows.map(x=>Number(x.close)).filter(Number.isFinite);if(!vals.length)return;const min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;
 const pts=vals.map((v,i)=>(30+i*840/Math.max(1,vals.length-1))+','+(255-(v-min)/range*220)).join(' ');
 svg.innerHTML='<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="2.1" vector-effect="non-scaling-stroke"/><text x="32" y="16" fill="#9aa9c3" font-size="12">'+max.toFixed(2)+'</text><text x="32" y="275" fill="#9aa9c3" font-size="12">'+min.toFixed(2)+'</text>'}
+
+function esc(value){
+ return String(value===null||value===undefined||value===""?"—":value)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function fmtNum(value,digits=2){
+ if(value===null||value===undefined||value==="")return "—";
+ if(value==="Infinity")return "∞";
+ const n=Number(value);return Number.isFinite(n)?n.toLocaleString("en-IN",{maximumFractionDigits:digits,minimumFractionDigits:digits}):esc(value);
+}
+function fmtMoney(value){
+ if(value===null||value===undefined||value==="")return "—";
+ const n=Number(value);if(!Number.isFinite(n))return value==="Infinity"?"∞":esc(value);
+ return "₹"+(n<0?"−":"")+Math.abs(n).toLocaleString("en-IN",{maximumFractionDigits:2,minimumFractionDigits:2});
+}
+function pnlTone(value){const n=Number(value);return Number.isFinite(n)&&n>0?"positive":Number.isFinite(n)&&n<0?"negative":"neutral";}
+function shortTime(value){if(!value)return "—";return String(value).replace("T"," ").replace(/\+05:30$/,"").replace("Z","");}
+function humanize(value){return String(value??"—").replace(/_/g," ").toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());}
+function renderKpis(items){
+ return '<div class="result-metrics">'+items.map(item=>'<div class="metric-card"><small>'+esc(item.label)+'</small><strong class="'+esc(item.tone||"neutral")+'">'+esc(item.value)+'</strong></div>').join("")+'</div>';
+}
+function renderTable(rows,columns,emptyText="No records available."){
+ if(!Array.isArray(rows)||!rows.length)return '<div class="table-empty">'+esc(emptyText)+'</div>';
+ let head='<thead><tr>'+columns.map(c=>'<th>'+esc(c.label)+'</th>').join("")+'</tr></thead>';
+ let body='<tbody>'+rows.map((row,index)=>'<tr>'+columns.map(c=>{
+  const value=c.value?c.value(row,index):row[c.key];const cls=c.className?c.className(row,index):"";
+  return '<td class="'+esc(cls)+'">'+esc(value)+'</td>';
+ }).join("")+'</tr>').join("")+'</tbody>';
+ return '<div class="table-scroll"><table class="result-table">'+head+body+'</table></div>';
+}
+function renderTradeTable(trades){
+ return renderTable(trades,[
+  {label:"Trade date",value:r=>r.trade_date||shortTime(r.entry_time).slice(0,10)},
+  {label:"Contract",value:r=>r.trading_symbol||((r.strike??"—")+" "+(r.side??""))},
+  {label:"Side",value:r=>r.side},
+  {label:"Entry",value:r=>shortTime(r.entry_time)+" · "+fmtMoney(r.entry_price)},
+  {label:"Exit",value:r=>{const f=(r.exit_fills||[]).slice(-1)[0];return shortTime(r.exit_time)+" · "+(f?fmtMoney(f.price):"—");}},
+  {label:"Exit reason",value:r=>humanize(r.exit_reason)},
+  {label:"Lots / qty",value:r=>(r.lots??"—")+" / "+fmtNum(r.quantity,0)},
+  {label:"Net P&L",value:r=>fmtMoney(r.net_pnl),className:r=>pnlTone(r.net_pnl)},
+  {label:"MFE / MAE",value:r=>fmtNum(r.mfe_points)+" / "+fmtNum(r.mae_points)}
+ ],"No completed trades in this result window.");
+}
+function renderPnlChart(trades){
+ const values=(trades||[]).map(t=>Number(t.net_pnl)||0);
+ if(!values.length)return '<div class="table-empty">No closed trades to plot.</div>';
+ const max=Math.max(1,...values.map(Math.abs)),base=155,scale=112/max;
+ const barW=Math.max(5,Math.min(28,850/values.length*.62));
+ const gap=(850-barW*values.length)/Math.max(1,values.length-1);
+ const bars=values.map((v,i)=>{
+  const h=Math.max(v===0?2:1,Math.abs(v)*scale),x=24+i*(barW+gap),y=v>=0?base-h:base;
+  const color=v>=0?"#55d6a2":"#ff7b86";
+  const label=trades[i].trade_date||trades[i].entry_time||("Trade "+(i+1));
+  return '<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+h.toFixed(1)+'" rx="2" fill="'+color+'"><title>'+esc(label)+' · '+esc(fmtMoney(v))+'</title></rect>';
+ }).join("");
+ return '<div class="result-chart"><svg viewBox="0 0 900 220" role="img" aria-label="Net P and L by trade"><line x1="15" y1="'+base+'" x2="885" y2="'+base+'" stroke="#52627b" stroke-width="1"/>'+bars+'<text x="18" y="18" fill="#9aa9c3" font-size="11">Trade P&amp;L (₹)</text><text x="18" y="208" fill="#9aa9c3" font-size="10">'+values.length+' closed trade'+(values.length===1?"":"s")+'</text></svg><div class="chart-legend"><span><i class="legend-dot" style="background:#55d6a2"></i>Profitable</span><span><i class="legend-dot" style="background:#ff7b86"></i>Losing</span></div></div>';
+}
+function renderRejectionCounts(counts){
+ const entries=Object.entries(counts||{});
+ if(!entries.length)return '<div class="table-empty">No rejection counters returned.</div>';
+ return '<div class="rejection-grid">'+entries.map(([key,value])=>'<div class="rejection-card"><small>'+esc(humanize(key))+'</small><strong>'+esc(fmtNum(value,0))+'</strong></div>').join("")+'</div>';
+}
+function renderScenarioTable(rows){
+ return renderTable(rows,[
+  {label:"Date / time",value:r=>(r.trade_date||"")+" "+shortTime(r.timestamp)},
+  {label:"Side",value:r=>r.side},{label:"Strike",value:r=>fmtNum(r.strike,0)},
+  {label:"Selected RSI",value:r=>fmtNum(r.selected_option_rsi)},
+  {label:"Opposite side / RSI",value:r=>(r.opposite_side||"—")+" / "+fmtNum(r.opposite_option_rsi)},
+  {label:"Premium",value:r=>r.option_premium==null?"—":fmtMoney(r.option_premium)},
+  {label:"Reason",value:r=>r.reason||humanize(r.reason_code)}
+ ],"No rejected setup samples were recorded.");
+}
+function renderSkippedTable(rows){
+ return renderTable(rows,[
+  {label:"Date",value:r=>r.trade_date},{label:"Strike",value:r=>r.strike==null?"—":fmtNum(r.strike,0)},
+  {label:"Expiry",value:r=>r.expiry},{label:"Reason",value:r=>r.reason}
+ ],"No skipped sessions.");
+}
+function renderParameters(parameters){
+ const entries=Object.entries(parameters||{});
+ if(!entries.length)return '<div class="table-empty">No parameter details returned.</div>';
+ return '<div class="parameter-list">'+entries.map(([k,v])=>{
+  const value=typeof v==="number"?fmtNum(v,2):v;
+  return '<div class="parameter-item"><span>'+esc(humanize(k))+'</span><span>'+esc(value)+'</span></div>';
+ }).join("")+'</div>';
+}
+function renderLimitations(items){
+ if(!items||!items.length)return "";
+ return '<details class="result-details"><summary>Backtest assumptions &amp; limitations ('+items.length+')</summary><ul class="muted">'+items.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></details>';
+}
+function resultHeading(label,detail,status="COMPLETED"){
+ const tone=status==="COMPLETED"||status==="TESTED"?"good":status==="NO_TRADE"?"warn":"";
+ return '<div class="result-heading"><div><div class="eyebrow">'+esc(label)+'</div><h3>'+esc(detail)+'</h3></div><span class="result-pill '+tone+'">'+esc(humanize(status))+'</span></div>';
+}
+function renderSingleReplay(d){
+ if(d.status==="NO_TRADE"){
+  return '<div class="result-view">'+resultHeading("Single-contract replay",(d.trading_symbol||d.strike||"Selected contract")+" · "+(d.trade_date||""),"NO_TRADE")+
+   '<div class="result-note">'+esc(d.reason||"No eligible entry was found for this contract and session.")+'</div>'+
+   renderKpis([{label:"Signal bars",value:fmtNum(d.signal_bars,0)},{label:"Rejected samples",value:fmtNum((d.rejected_scenarios||[]).length,0)}])+
+   '<div class="result-section"><h3>Rejected setup samples</h3>'+renderScenarioTable(d.rejected_scenarios||[])+'</div></div>';
+ }
+ const t=d.trade||{};
+ const tableTrade=Object.assign({},t,{trade_date:d.trade_date,trading_symbol:d.trading_symbol||t.trading_symbol,strike:d.strike??t.strike,expiry:d.expiry??t.expiry});
+ return '<div class="result-view">'+resultHeading("Single-contract replay",(d.trading_symbol||t.trading_symbol||"Selected contract")+" · "+(d.trade_date||t.trade_date||""),"COMPLETED")+
+  renderKpis([
+   {label:"Net P&amp;L",value:fmtMoney(t.net_pnl),tone:pnlTone(t.net_pnl)},
+   {label:"Gross P&amp;L",value:fmtMoney(t.gross_pnl),tone:pnlTone(t.gross_pnl)},
+   {label:"Entry price",value:fmtMoney(t.entry_price)},
+   {label:"Exit reason",value:humanize(t.exit_reason)},
+   {label:"Quantity",value:fmtNum(t.quantity,0)},
+   {label:"Breakeven stop",value:t.breakeven_triggered?"Activated":"Not reached"},
+   {label:"MFE",value:fmtNum(t.mfe_points)+" pts"},{label:"MAE",value:fmtNum(t.mae_points)+" pts"}
+  ])+
+  '<div class="result-section"><h3>Trade execution</h3>'+renderTradeTable([tableTrade])+'</div>'+
+  '<div class="result-two-col"><div class="result-section"><h3>Exit fills</h3>'+renderTable(t.exit_fills||[],[
+   {label:"Time",value:r=>shortTime(r.timestamp)},{label:"Fill price",value:r=>fmtMoney(r.price)},
+   {label:"Lots",value:r=>r.lots},{label:"Reason",value:r=>humanize(r.reason)}
+  ],"No exit fills returned.")+'</div><div class="result-section"><h3>Execution settings</h3>'+
+  renderParameters({lots:t.lots,lot_size:t.lot_size,quantity:t.quantity,stop_loss_pct:t.stop_loss_pct,breakeven_rsi:t.breakeven_rsi,exit_rsi:t.exit_rsi,breakeven_time:shortTime(t.breakeven_time),charges:t.charges})+
+  '</div></div>'+renderLimitations(d.disclaimer?[d.disclaimer]:[])+'</div>';
+}
+function renderRangeDashboard(r){
+ const trades=r.trades||[];
+ return '<div class="result-view">'+resultHeading("Date-range backtest",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
+  renderKpis([
+   {label:"Net P&amp;L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
+   {label:"Gross P&amp;L",value:fmtMoney(r.gross_pnl),tone:pnlTone(r.gross_pnl)},
+   {label:"Trades",value:fmtNum(r.trades_count,0)},
+   {label:"Win rate",value:fmtNum(r.win_rate_pct)+"%"},
+   {label:"Profit factor",value:fmtNum(r.profit_factor,3)},
+   {label:"Max drawdown",value:fmtMoney(r.max_drawdown),tone:"negative"},
+   {label:"Average MFE",value:fmtNum(r.average_mfe_points)+" pts"},
+   {label:"Average MAE",value:fmtNum(r.average_mae_points)+" pts"}
+  ])+
+  '<div class="result-section"><h3>Trade P&amp;L distribution</h3>'+renderPnlChart(trades)+'</div>'+
+  '<div class="result-section"><h3>Trade journal · '+trades.length+' trades</h3>'+renderTradeTable(trades)+'</div>'+
+  '<div class="result-section"><h3>Rejection summary</h3>'+renderRejectionCounts(r.rejection_counts)+'</div>'+
+  '<div class="result-two-col"><div class="result-section"><h3>Rejected setup samples</h3>'+renderScenarioTable(r.rejected_scenarios||[])+'</div>'+
+  '<div class="result-section"><h3>Skipped sessions · '+(r.skipped_days??0)+'</h3>'+renderSkippedTable(r.skipped||[])+'</div></div>'+
+  '<details class="result-details"><summary>Backtest parameters</summary>'+renderParameters(r.parameters)+'</details>'+
+  renderLimitations(r.limitations)+'</div>';
+}
+function renderAutoDashboard(r){
+ const trades=r.trades||[];
+ const params=Object.assign({},r.parameters||{},{min_option_premium:r.min_option_premium,opposite_rsi_block:r.opposite_rsi_block,breakeven_rsi:r.breakeven_rsi,exit_rsi:r.exit_rsi});
+ return '<div class="result-view">'+resultHeading("Automatic mapped-strike scan",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
+  renderKpis([
+   {label:"Net P&amp;L",value:fmtMoney(r.net_pnl),tone:pnlTone(r.net_pnl)},
+   {label:"Gross P&amp;L",value:fmtMoney(r.gross_pnl),tone:pnlTone(r.gross_pnl)},
+   {label:"Trades selected",value:fmtNum(r.trades_count,0)},
+   {label:"Win rate",value:fmtNum(r.win_rate_pct)+"%"},
+   {label:"Scanned contracts",value:fmtNum(r.scanned_contracts,0)},
+   {label:"Eligible contracts",value:fmtNum(r.eligible_contracts,0)},
+   {label:"Profit factor",value:fmtNum(r.profit_factor,3)},
+   {label:"Max drawdown",value:fmtMoney(r.max_drawdown),tone:"negative"}
+  ])+
+  '<div class="result-section"><h3>Selected trade P&amp;L</h3>'+renderPnlChart(trades)+'</div>'+
+  '<div class="result-section"><h3>Selected trade journal · '+trades.length+' trades</h3>'+renderTradeTable(trades)+'</div>'+
+  '<div class="result-section"><h3>Rejection summary</h3>'+renderRejectionCounts(r.rejection_counts)+'</div>'+
+  '<div class="result-two-col"><div class="result-section"><h3>Rejected setups · '+((r.rejected_scenarios||[]).length)+' samples</h3>'+renderScenarioTable(r.rejected_scenarios||[])+'</div>'+
+  '<div class="result-section"><h3>Skipped sessions · '+(r.skipped_days??0)+'</h3>'+renderSkippedTable(r.skipped||[])+'</div></div>'+
+  '<div class="result-note">'+esc(r.selection_rule||"Only eligible contracts with actual candles and the exact mapped expiry are considered. At most one trade is selected per day.")+'</div>'+
+  '<details class="result-details"><summary>Scan parameters</summary>'+renderParameters(params)+'</details>'+
+  (r.rejected_scenarios_truncated?'<div class="result-note">The rejection sample list was capped. Rejection counters include all collected events.</div>':"")+
+  renderLimitations(r.limitations)+'</div>';
+}
+function renderWalkForwardDashboard(r){
+ const folds=r.fold_results||[],trades=r.out_of_sample_trades_journal||[];
+ const foldRows=folds.map((f,i)=>Object.assign({},f,{
+  fold_number:i+1,selected_stop:f.selected_candidate?.parameters?.stop_loss_pct,
+  oos_count:f.out_of_sample?.trades_count??0,oos_net:f.out_of_sample?.net_pnl,oos_win:f.out_of_sample?.win_rate_pct
+ }));
+ const candidateRows=folds.flatMap((f,i)=>(f.candidate_scores||[]).map(c=>({
+  fold:i+1,test_period:f.test_start+" → "+f.test_end,candidate:c.candidate_id,
+  stop:c.parameters?.stop_loss_pct,training_trades:c.training_trades,training_net:c.training_net_pnl,
+  drawdown:c.training_max_drawdown,win:c.training_win_rate_pct,score:c.training_score,
+  selected:f.selected_candidate?.candidate_id===c.candidate_id
+ })));
+ return '<div class="result-view">'+resultHeading("Rolling walk-forward research",(r.start_date||"")+" → "+(r.end_date||"")+" · "+(r.option_type||""),r.status||"COMPLETED")+
+  renderKpis([
+   {label:"Out-of-sample net P&amp;L",value:fmtMoney(r.out_of_sample_net_pnl),tone:pnlTone(r.out_of_sample_net_pnl)},
+   {label:"Out-of-sample trades",value:fmtNum(r.out_of_sample_trades,0)},
+   {label:"Win rate",value:fmtNum(r.out_of_sample_win_rate_pct)+"%"},
+   {label:"Profit factor",value:fmtNum(r.out_of_sample_profit_factor,3)},
+   {label:"Max drawdown",value:fmtMoney(r.out_of_sample_max_drawdown),tone:"negative"},
+   {label:"Total folds",value:fmtNum(r.folds,0)},
+   {label:"Tested folds",value:fmtNum(r.tested_folds,0)},
+   {label:"No-trade folds",value:fmtNum(r.no_trade_folds,0)}
+  ])+
+  '<div class="result-section"><h3>Out-of-sample trade P&amp;L</h3>'+renderPnlChart(trades)+'</div>'+
+  '<div class="result-section"><h3>Fold-by-fold results</h3>'+renderTable(foldRows,[
+   {label:"Fold",value:f=>f.fold_number},{label:"Training window",value:f=>f.train_start+" → "+f.train_end},
+   {label:"Unseen test window",value:f=>f.test_start+" → "+f.test_end},
+   {label:"Status",value:f=>humanize(f.status),className:f=>f.status==="TESTED"?"positive":"fold-status no-trade"},
+   {label:"Selected stop",value:f=>f.selected_stop==null?"—":fmtNum(f.selected_stop)+"%"},
+   {label:"OOS trades",value:f=>f.oos_count},{label:"OOS win rate",value:f=>f.oos_win==null?"—":fmtNum(f.oos_win)+"%"},
+   {label:"OOS net P&amp;L",value:f=>fmtMoney(f.oos_net),className:f=>pnlTone(f.oos_net)},
+   {label:"Reason",value:f=>f.reason||"—"}
+  ])+'</div>'+
+  '<div class="result-section"><h3>Training candidate comparison</h3>'+renderTable(candidateRows,[
+   {label:"Fold",value:f=>f.fold},{label:"Test period",value:f=>f.test_period},
+   {label:"Candidate",value:f=>"#"+f.candidate+(f.selected?" · SELECTED":"")},
+   {label:"Stop loss",value:f=>fmtNum(f.stop)+"%"},{label:"Training trades",value:f=>f.training_trades},
+   {label:"Training net",value:f=>fmtMoney(f.training_net),className:f=>pnlTone(f.training_net)},
+   {label:"Training drawdown",value:f=>fmtMoney(f.drawdown)},{label:"Win rate",value:f=>fmtNum(f.win)+"%"},
+   {label:"Score",value:f=>fmtNum(f.score,4)}
+  ],"No completed training candidates in the selected period.")+'</div>'+
+  '<div class="result-section"><h3>Out-of-sample trade journal</h3>'+renderTradeTable(trades)+'</div>'+
+  '<details class="result-details"><summary>Research configuration</summary>'+renderParameters({
+   training_months:r.train_months,test_months:r.test_months,step_months:r.step_months,
+   minimum_training_trades:r.minimum_training_trades,strike_offset_from_daily_atm:r.strike_offset_from_daily_atm
+  })+'</details>'+renderLimitations(r.limitations)+'</div>';
+}
+function renderOiRankings(rows){
+ return renderTable(rows||[],[
+  {label:"Strike",value:r=>fmtNum(r.strike,0)},{label:"Open interest",value:r=>fmtNum(r.oi,0)},
+  {label:"OI change",value:r=>fmtNum(r.oi_change,0),className:r=>pnlTone(r.oi_change)}
+ ],"No OI rankings available at this timestamp.");
+}
+
 function selected(){return contracts.find(x=>x.instrument_key===el('contract').value)}
 function error(e){el('message').textContent=e.message||String(e)}
 function clearCharts(){draw('spotChart',[]);draw('optionChart',[])}
@@ -92,10 +360,10 @@ if(spotLast){
  const chain=await api('/api/chain/snapshot?trade_date='+d+'&timestamp='+encodeURIComponent(spotLast.timestamp)+'&expiry='+encodeURIComponent(c.expiry.slice(0,10)));
  const z=chain.summary||{};
  el('chainSummary').textContent='Expiry '+chain.expiry+' · contracts '+chain.count+' · CE OI '+(z.ce_total_oi??'n/a')+' · PE OI '+(z.pe_total_oi??'n/a')+' · OI PCR '+(z.pcr_oi==null?'n/a':z.pcr_oi.toFixed(3))+' · Volume PCR '+(z.pcr_volume==null?'n/a':z.pcr_volume.toFixed(3))+' · ΔOI CE/PE '+(z.ce_oi_change??'n/a')+'/'+(z.pe_oi_change??'n/a')+' · CE/PE long-build '+(z.ce_long_buildup_contracts??0)+'/'+(z.pe_long_buildup_contracts??0)+' · stale >60s '+chain.stale_contracts_over_60s;
- el('topCeOi').textContent=JSON.stringify(z.top_ce_oi_strikes||[],null,2);
- el('topPeOi').textContent=JSON.stringify(z.top_pe_oi_strikes||[],null,2);
+ el('topCeOi').innerHTML=renderOiRankings(z.top_ce_oi_strikes||[]);
+ el('topPeOi').innerHTML=renderOiRankings(z.top_pe_oi_strikes||[]);
  const pair=chain.contracts.filter(x=>Math.abs(Number(x.strike)-Number(c.strike))<0.01);
- el('pairSummary').textContent=pair.length?pair.map(x=>x.option_type+' · LTP '+(x.close??'n/a')+' · OI '+(x.oi??'n/a')+' · ΔOI '+(x.oi_change??'n/a')+' · volume '+(x.volume??'n/a')+' · age '+Math.round(x.age_seconds)+'s').join(' | '):'No actual CE/PE pair candles at the selected minute for this strike.';
+ el('pairSummary').innerHTML=pair.length?'<div class="contract-pair">'+pair.map(x=>'<div class="pair-card"><small>'+esc(x.option_type)+' · '+esc(x.trading_symbol)+'</small><strong>'+esc(fmtMoney(x.close))+'</strong><div class="muted">OI '+esc(fmtNum(x.oi,0))+' · ΔOI '+esc(fmtNum(x.oi_change,0))+'</div><div class="muted">Volume '+esc(fmtNum(x.volume,0))+' · Age '+esc(fmtNum(x.age_seconds,0))+' sec</div></div>').join('')+'</div>':'<div class="table-empty">No actual CE/PE pair candles at the selected minute for this strike.</div>';
 }
 el('spotPrice').textContent=results[0].candles.length?Number(results[0].candles[results[0].candles.length-1].close).toFixed(2):'—';
 el('optionPrice').textContent=results[1].candles.length?Number(results[1].candles[results[1].candles.length-1].close).toFixed(2):'—'}catch(e){error(e)}}
@@ -103,7 +371,7 @@ async function analyze(){try{const c=selected();if(!c)throw new Error('No actual
 el('regime').textContent=s.regime;el('spotPrice').textContent=s.spot_price==null?'—':s.spot_price.toFixed(2);el('optionPrice').textContent=s.option_price==null?'—':s.option_price.toFixed(2);
 el('signal').className='signal '+(s.action==='NO_TRADE'?'no':'yes');el('signal').querySelector('.state').textContent=s.action.replace('_',' ');
 el('reasons').innerHTML=s.reasons.concat(s.warnings.map(x=>'⚠ '+x)).map(x=>'<div class="reason">'+x+'</div>').join('')||'All filters passed.'}catch(e){error(e)}}
-async function backtest(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/backtest/contract?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value);el('backtestResult').textContent=JSON.stringify(d,null,2)}catch(e){error(e)}}
+async function backtest(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');el('backtestResult').innerHTML='<div class="result-empty">Running single-contract replay…</div>';const d=await api('/api/backtest/contract?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value);el('backtestResult').innerHTML=renderSingleReplay(d)}catch(e){el('backtestResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}}
 
 async function runWalkForward(){
  try{
@@ -116,16 +384,10 @@ async function runWalkForward(){
    step_months:String(testMonths),strike_offset:el('strikeOffset').value,lots:el('lots').value,
    minimum_training_trades:el('wfMinTrades').value
   });
+  el('walkForwardResult').innerHTML='<div class="result-empty">Running rolling training and unseen test windows…</div>';
   const result=await api('/api/research/walk-forward?'+params.toString());
-  el('walkForwardResult').textContent=JSON.stringify({
-   mode:result.mode,range:result.start_date+' → '+result.end_date,
-   folds:result.folds,testedFolds:result.tested_folds,noTradeFolds:result.no_trade_folds,
-   outOfSampleTrades:result.out_of_sample_trades,winRatePct:result.out_of_sample_win_rate_pct,
-   netPnL:result.out_of_sample_net_pnl,profitFactor:result.out_of_sample_profit_factor,
-   maxDrawdown:result.out_of_sample_max_drawdown,foldResults:result.fold_results,
-   limitations:result.limitations
-  },null,2);
- }catch(e){el('walkForwardResult').textContent=e.message;error(e)}
+  el('walkForwardResult').innerHTML=renderWalkForwardDashboard(result);
+ }catch(e){el('walkForwardResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}
 }
 function applyPeriodPreset(){
  const preset=el('periodPreset').value;
@@ -146,19 +408,10 @@ async function runRange(){
    min_option_premium:el('minOptionPremium').value,
    breakeven_rsi:el('rsiBreakeven').value,exit_rsi:el('rsiExit').value
   });
+  el('rangeResult').innerHTML='<div class="result-empty">Scanning the selected daily ATM contracts and replaying eligible entries…</div>';
   const result=await api('/api/backtest/range?'+params.toString());
-  const summary={
-   status:result.status,range:result.start_date+' → '+result.end_date,
-   side:result.option_type,trades:result.trades_count,skippedDays:result.skipped_days,
-   winRatePct:result.win_rate_pct,grossPnL:result.gross_pnl,netPnL:result.net_pnl,
-   profitFactor:result.profit_factor,maxDrawdown:result.max_drawdown,
-   averageMFE:result.average_mfe_points,averageMAE:result.average_mae_points,
-   parameters:result.parameters,trades:result.trades,skipped:result.skipped,
-   rejectionCounts:result.rejection_counts,rejectedScenarios:result.rejected_scenarios,
-   limitations:result.limitations
-  };
-  el('rangeResult').textContent=JSON.stringify(summary,null,2);
- }catch(e){el('rangeResult').textContent=e.message;error(e)}
+  el('rangeResult').innerHTML=renderRangeDashboard(result);
+ }catch(e){el('rangeResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}
 }
 async function runAuto(){
  try{
@@ -169,18 +422,10 @@ async function runAuto(){
    min_option_premium:el('minOptionPremium').value,breakeven_rsi:el('rsiBreakeven').value,
    exit_rsi:el('rsiExit').value,opposite_rsi_block:'60'
   });
+  el('autoResult').innerHTML='<div class="result-empty">Scanning mapped strikes, checking paired CE/PE conditions, and evaluating eligible trades…</div>';
   const result=await api('/api/backtest/auto-range?'+params.toString());
-  el('autoResult').textContent=JSON.stringify({
-   mode:result.mode,range:result.start_date+' → '+result.end_date,side:result.option_type,
-   minOptionPremium:result.min_option_premium,scannedContracts:result.scanned_contracts,
-   eligibleContracts:result.eligible_contracts,trades:result.trades_count,skippedDays:result.skipped_days,
-   winRatePct:result.win_rate_pct,grossPnL:result.gross_pnl,netPnL:result.net_pnl,
-   profitFactor:result.profit_factor,maxDrawdown:result.max_drawdown,
-   rejectionCounts:result.rejection_counts,rejectedScenarios:result.rejected_scenarios,
-   tradesJournal:result.trades,skipped:result.skipped,
-   selectionRule:result.selection_rule,limitations:result.limitations
-  },null,2);
- }catch(e){el('autoResult').textContent=e.message;error(e)}
+  el('autoResult').innerHTML=renderAutoDashboard(result);
+ }catch(e){el('autoResult').innerHTML='<div class="result-note danger">'+esc(e.message||e)+'</div>';error(e)}
 }
 el('date').addEventListener('change',loadContracts);el('side').addEventListener('change',loadContracts);el('contract').addEventListener('change',loadCharts);el('analyze').addEventListener('click',analyze);el('backtest').addEventListener('click',backtest);el('rangeRun').addEventListener('click',runRange);el('autoRun').addEventListener('click',runAuto);
 el('walkForwardRun').addEventListener('click',runWalkForward);
