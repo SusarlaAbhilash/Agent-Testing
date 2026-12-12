@@ -407,6 +407,9 @@ async function loadContracts(){
 async function loadCharts(requestId=++selectionRequestSequence){
  const current=requestId,c=selected(),tradeDate=el('date').value,side=el('side').value;
  if(!c){clearSelectedDetails();return;}
+ clearSelectedDetails();
+ let candlesRendered=false;
+ el('message').textContent='Loading NIFTY and selected option candles…';
  try{
   const results=await Promise.all([
    api('/api/candles/spot?trade_date='+encodeURIComponent(tradeDate)),
@@ -414,6 +417,7 @@ async function loadCharts(requestId=++selectionRequestSequence){
   ]);
   if(current!==selectionRequestSequence||tradeDate!==el('date').value||side!==el('side').value||selected()?.instrument_key!==c.instrument_key)return;
   draw('spotChart',results[0].candles,'#83b6ff');draw('optionChart',results[1].candles,'#55d6a2');
+  candlesRendered=true;
   const spotLast=results[0].candles[results[0].candles.length-1];
   if(!spotLast)throw new Error('No NIFTY spot candles were returned for '+tradeDate+'.');
   const chain=await api('/api/chain/snapshot?trade_date='+encodeURIComponent(tradeDate)+'&timestamp='+encodeURIComponent(spotLast.timestamp)+'&expiry='+encodeURIComponent(c.expiry.slice(0,10)));
@@ -428,7 +432,12 @@ async function loadCharts(requestId=++selectionRequestSequence){
   el('optionPrice').textContent=results[1].candles.length?Number(results[1].candles[results[1].candles.length-1].close).toFixed(2):'—';
  }catch(e){
   if(current!==selectionRequestSequence)return;
-  clearSelectedDetails();error(e);
+  if(candlesRendered){
+   el('chainSummary').textContent='Option-chain snapshot unavailable: '+(e.message||String(e));
+   error(e);
+  }else{
+   clearSelectedDetails();error(e);
+  }
  }
 }
 async function analyze(){try{const c=selected();if(!c)throw new Error('No actual contract for this date/side.');const d=await api('/api/analyze?trade_date='+el('date').value+'&instrument_key='+encodeURIComponent(c.instrument_key)+'&side='+el('side').value),s=d.signal;
