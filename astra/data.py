@@ -133,8 +133,13 @@ class DataCatalog:
         cols = self._columns()
         key, ts = self._ident(cols["instrument_key"]), self._ident(cols["timestamp"])
         date_expr = self._ident(cols["trade_date"]) if "trade_date" in cols else f"SUBSTR(CAST({ts} AS VARCHAR),1,10)"
-        sql = f"""SELECT CAST({key} AS VARCHAR) AS instrument_key, COUNT(*) AS candle_count,
-                  MIN(CAST({ts} AS VARCHAR)) AS first_timestamp, MAX(CAST({ts} AS VARCHAR)) AS last_timestamp
+        # Use distinct aliases because the contract manifest already contains
+        # dataset-wide first_timestamp/last_timestamp metadata. Reusing those
+        # names makes pandas add suffixes during merge and breaks date-specific
+        # contract selection and both backtest endpoints.
+        sql = f"""SELECT CAST({key} AS VARCHAR) AS instrument_key, COUNT(*) AS actual_candle_count,
+                  MIN(CAST({ts} AS VARCHAR)) AS actual_first_timestamp,
+                  MAX(CAST({ts} AS VARCHAR)) AS actual_last_timestamp
                   FROM option_source WHERE CAST({date_expr} AS VARCHAR)=?
                   GROUP BY CAST({key} AS VARCHAR)"""
         actual = self._db().execute(sql, [trade_date]).fetchdf()
@@ -146,8 +151,9 @@ class DataCatalog:
             output.append({"instrument_key": str(row["instrument_key"]), "trading_symbol": str(row["trading_symbol"]),
                 "strike": float(row["strike_price"]), "option_type": str(row["option_type"]).upper(),
                 "expiry": str(row["expiry"]), "lot_size": int(row["lot_size"]) if "lot_size" in row and pd.notna(row["lot_size"]) else None,
-                "candle_count": int(row["candle_count"]), "first_timestamp": str(row["first_timestamp"]),
-                "last_timestamp": str(row["last_timestamp"])})
+                "candle_count": int(row["actual_candle_count"]),
+                "first_timestamp": str(row["actual_first_timestamp"]),
+                "last_timestamp": str(row["actual_last_timestamp"])})
         return output
 
     def spot_candles(self, trade_date: str):
