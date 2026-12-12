@@ -26,3 +26,9 @@ def test_pine_tester_keeps_user_two_lot_exit_parameters():
     for text in ('"First target (option points)"', '"Runner activation / target (points)"',
                  '"Runner trail step (points)"', '"Option RSI exit"'):
         assert text in source
+
+def test_pine_runner_does_not_reissue_first_target_after_partial_fill():
+    source = PINE.read_text(encoding="utf-8")
+    assert "var bool firstTargetComplete = false" in source
+    assert "if not firstTargetComplete" in source
+    assert "strategy.opentrades > observedOpenTrades" in source
