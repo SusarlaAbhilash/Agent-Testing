@@ -197,6 +197,7 @@ def _build_option_chart(
     option: pd.DataFrame,
     opposite: pd.DataFrame,
     side: str,
+    trade_date: str,
 ) -> dict:
     frame = _option_frame(option)
     opposite_frame = _option_frame(opposite)[["timestamp", "rsi_option"]].rename(
@@ -236,6 +237,10 @@ def _build_option_chart(
         & frame["opposite_rsi_allowed"]
     ).fillna(False)
 
+    # RSI is calculated over every prior candle for this exact contract.
+    # Only after calculation do we reduce the payload to the selected session.
+    local_dates = frame["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+    frame = frame.loc[local_dates.eq(trade_date)].copy().reset_index(drop=True)
     markers, trades, stop_line = _simulate_option(frame, side)
     frame["stop_price"] = stop_line
     candles = []
@@ -288,8 +293,10 @@ def build_manual_testing_session(
         raise ValueError("The selected CE and PE must have the same expiry for paired RSI checking.")
 
     spot_context = _spot_context(spot)
-    ce_chart = _build_option_chart(ce, pe, "CE")
-    pe_chart = _build_option_chart(pe, ce, "PE")
+    spot_dates = spot_context["timestamp"].dt.tz_convert("Asia/Kolkata").dt.strftime("%Y-%m-%d")
+    spot_context = spot_context.loc[spot_dates.eq(trade_date)].copy().reset_index(drop=True)
+    ce_chart = _build_option_chart(ce, pe, "CE", trade_date)
+    pe_chart = _build_option_chart(pe, ce, "PE", trade_date)
 
     nifty_candles = []
     for row in spot_context.to_dict("records"):
