@@ -110,7 +110,7 @@ def _build_index() -> None:
             finished_at=datetime.now(timezone.utc).isoformat(),
             elapsed_seconds=elapsed,
         )
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         elapsed = max(0.0, time.monotonic() - started_clock)
         _set_status(
             state="failed",
