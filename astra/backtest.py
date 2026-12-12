@@ -432,8 +432,7 @@ def run_date_range_backtest(catalog, *, start_date: date, end_date: date, option
         trade = simulate_trade(scan, lots=lots, lot_size=lot_size, stop_loss_pct=stop_loss_pct,
                                slippage_points_per_side=slippage_points_per_side,
                                charges_per_lot_round_trip=charges_per_lot_round_trip,
-                               breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi,
-                               min_entry_premium=min_option_premium)
+                               breakeven_rsi=breakeven_rsi, exit_rsi=exit_rsi)
         if trade is None:
             if not scan.empty and scan["buy_signal"].any():
                 signal_idx = int(scan.index[scan["buy_signal"]][0])
