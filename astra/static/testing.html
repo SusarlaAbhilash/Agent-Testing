@@ -103,11 +103,11 @@ td:first-child,th:first-child{text-align:left}
  <div class="section-title"><h2>Three side-by-side one-minute charts</h2><span>Hover a candle to inspect exact OHLC, volume, OI and indicator values.</span></div>
  <section class="chart-grid" id="chartGrid">
   <div class="chart-card" id="spotCard">
-   <div class="chart-head"><div><div class="chart-title">NIFTY SPOT · 1 MIN</div><div class="chart-subtitle" id="spotSubtitle">Underlying direction and completed 5m context</div></div><span class="chart-tag">INDEX</span></div>
+   <div class="chart-head"><div><div class="chart-title">NIFTY SPOT · 1 MIN</div><div class="chart-subtitle" id="spotSubtitle">NIFTY RSI reference · visual only</div></div><span class="chart-tag">INDEX</span></div>
    <canvas class="chart-canvas" id="spotPriceChart"></canvas>
    <div class="rsi-head"><span>RSI 14 · 1m and completed 5m</span><span id="spotRsiValue">—</span></div>
    <canvas class="rsi-canvas" id="spotRsiChart"></canvas>
-   <div class="legend"><span><i class="dot" style="background:#63adff"></i>EMA 5</span><span><i class="dot" style="background:#c3a2ff"></i>EMA 20</span><span><i class="dot" style="background:#f3c56b"></i>VWAP</span><span><i class="dot" style="background:#45d6a0"></i>RSI 1m</span><span><i class="dot" style="background:#b6a2ff"></i>RSI 5m</span></div>
+   <div class="legend"><span><i class="dot" style="background:#45d6a0"></i>RSI 1m</span><span><i class="dot" style="background:#b6a2ff"></i>RSI 5m</span></div>
    <div class="hover-line" id="spotHover">Hover over the candle chart to inspect a one-minute bar.</div>
    <div class="chart-footer"><span id="spotFooter">No data loaded</span><span>NIFTY context</span></div>
    <details class="details"><summary>Inspect NIFTY one-minute candle table</summary><div id="spotTable" class="table-wrap"></div></details>
@@ -118,7 +118,7 @@ td:first-child,th:first-child{text-align:left}
    <canvas class="chart-canvas" id="cePriceChart"></canvas>
    <div class="rsi-head"><span>OPTION RSI 14 · paired PE RSI overlay</span><span id="ceRsiValue">—</span></div>
    <canvas class="rsi-canvas" id="ceRsiChart"></canvas>
-   <div class="legend"><span><i class="dot" style="background:#43d6a0"></i>CE RSI</span><span><i class="dot" style="background:#ff9c70"></i>PE RSI</span><span><i class="dot" style="background:#79b7ff"></i>EMA 9</span><span><i class="dot" style="background:#ff7886"></i>Active stop</span><span><i class="dot" style="background:#43d6a0"></i>Entry / exit markers</span></div>
+   <div class="legend"><span><i class="dot" style="background:#43d6a0"></i>CE RSI</span><span><i class="dot" style="background:#ff9c70"></i>PE RSI</span><span><i class="dot" style="background:#ff7886"></i>Active stop</span><span><i class="dot" style="background:#43d6a0"></i>Entry / exit markers</span></div>
    <div class="hover-line" id="ceHover">Hover over the candle chart to inspect a one-minute bar.</div>
    <div class="chart-footer"><span id="ceFooter">No data loaded</span><span id="ceSignalBadge">WAITING</span></div>
    <details class="details"><summary>Inspect CE one-minute candle table</summary><div id="ceTable" class="table-wrap"></div></details>
@@ -129,7 +129,7 @@ td:first-child,th:first-child{text-align:left}
    <canvas class="chart-canvas" id="pePriceChart"></canvas>
    <div class="rsi-head"><span>OPTION RSI 14 · paired CE RSI overlay</span><span id="peRsiValue">—</span></div>
    <canvas class="rsi-canvas" id="peRsiChart"></canvas>
-   <div class="legend"><span><i class="dot" style="background:#ff7886"></i>PE RSI</span><span><i class="dot" style="background:#79b7ff"></i>CE RSI</span><span><i class="dot" style="background:#79b7ff"></i>EMA 9</span><span><i class="dot" style="background:#ff9c70"></i>Active stop</span><span><i class="dot" style="background:#43d6a0"></i>Entry / exit markers</span></div>
+   <div class="legend"><span><i class="dot" style="background:#ff7886"></i>PE RSI</span><span><i class="dot" style="background:#79b7ff"></i>CE RSI</span><span><i class="dot" style="background:#ff9c70"></i>Active stop</span><span><i class="dot" style="background:#43d6a0"></i>Entry / exit markers</span></div>
    <div class="hover-line" id="peHover">Hover over the candle chart to inspect a one-minute bar.</div>
    <div class="chart-footer"><span id="peFooter">No data loaded</span><span id="peSignalBadge">WAITING</span></div>
    <details class="details"><summary>Inspect PE one-minute candle table</summary><div id="peTable" class="table-wrap"></div></details>
@@ -145,7 +145,7 @@ td:first-child,th:first-child{text-align:left}
  <div class="section-title"><h2>1-minute script defaults</h2><span>Read-only reference to ASTRA_NIFTY_Option_Tester_v6.pine</span></div>
  <section class="panel">
   <div class="rule-grid" id="ruleGrid"></div>
-  <div class="rules-disclaimer">Historical visualization only. Entry signal is marked on the confirmed signal candle; the BUY fill is marked on the next one-minute candle open. The full position exits at the active protective stop or when option RSI reaches 60. RSI 50 moves the full-position stop to entry for subsequent candles. This page does not place orders.</div>
+  <div class="rules-disclaimer">Historical visualization only. Entry is at the confirmed RSI signal candle close. No EMA, VWAP, MACD, ADX, breakout, volume or OI conditions are used for entries. RSI 50 moves the full-position protective stop to entry from the following candle; RSI crossing 60 exits the full position. No partial targets or price targets. This page does not place orders.</div>
   <p class="note" style="margin:10px 0 0">VWAP source: <strong id="vwapSource">—</strong>. The spot index feed may not include usable volume; when it does not, the app uses the repository's futures-basis VWAP proxy and labels it above. That fallback is not identical to TradingView's native NIFTY VWAP.</p>
  </section>
  <div class="status" id="errorBox"></div>
@@ -160,9 +160,9 @@ let sessionData = null;
 let pairRequestSequence = 0;
 let sessionRequestSequence = 0;
 const chartConfigs = {
- spot:{main:"spotPriceChart",rsi:"spotRsiChart",hover:"spotHover",footer:"spotFooter",series:"spot",kind:"spot",mainLines:[["ema5","#63adff"],["ema20","#c3a2ff"],["vwap","#f3c56b"]],rsiLines:[["rsi","#45d6a0"],["rsi5m","#b6a2ff"]]},
- ce:{main:"cePriceChart",rsi:"ceRsiChart",hover:"ceHover",footer:"ceFooter",series:"ce",kind:"option",mainLines:[["ema9","#79b7ff"],["stop_price","#ff7886"]],rsiLines:[["rsi","#43d6a0"],["opposite_rsi","#ff9c70"]]},
- pe:{main:"pePriceChart",rsi:"peRsiChart",hover:"peHover",footer:"peFooter",series:"pe",kind:"option",mainLines:[["ema9","#79b7ff"],["stop_price","#ff9c70"]],rsiLines:[["rsi","#ff7886"],["opposite_rsi","#79b7ff"]]}
+ spot:{main:"spotPriceChart",rsi:"spotRsiChart",hover:"spotHover",footer:"spotFooter",series:"spot",kind:"spot",mainLines:[],rsiLines:[["rsi","#45d6a0"],["rsi5m","#b6a2ff"]]},
+ ce:{main:"cePriceChart",rsi:"ceRsiChart",hover:"ceHover",footer:"ceFooter",series:"ce",kind:"option",mainLines:[["stop_price","#ff7886"]],rsiLines:[["rsi","#43d6a0"],["opposite_rsi","#ff9c70"]]},
+ pe:{main:"pePriceChart",rsi:"peRsiChart",hover:"peHover",footer:"peFooter",series:"pe",kind:"option",mainLines:[["stop_price","#ff9c70"]],rsiLines:[["rsi","#ff7886"],["opposite_rsi","#79b7ff"]]}
 };
 const chartState={};
 function setStatus(message,kind=""){
@@ -402,8 +402,8 @@ function drawRsiChart(config,chart,hoverIndex=null){
 function formatHover(c,kind){
  if(!c)return "";
  const bits=["<strong>"+escapeHtml(c.time)+"</strong>","O "+number(c.open),"H "+number(c.high),"L "+number(c.low),"C "+number(c.close)];
- if(kind==="spot"){bits.push("RSI 1m "+number(c.rsi),"RSI 5m "+number(c.rsi5m),"EMA5 "+number(c.ema5),"EMA20 "+number(c.ema20),"VWAP "+number(c.vwap));}
- else{bits.push("RSI "+number(c.rsi),"Opp RSI "+number(c.opposite_rsi),"EMA9 "+number(c.ema9),"RelVol "+number(c.relative_volume)+"x","OI "+number(c.oi,0),"Volume "+number(c.volume,0),"Stop "+number(c.stop_price));}
+ if(kind==="spot"){bits.push("RSI 1m "+number(c.rsi),"RSI 5m "+number(c.rsi5m));}
+ else{bits.push("RSI "+number(c.rsi),"Previous RSI "+number(c.previous_rsi),"Opp RSI "+number(c.opposite_rsi),"Volume "+number(c.volume,0),"OI "+number(c.oi,0),"Stop "+number(c.stop_price));}
  return bits.join(" &nbsp; · &nbsp; ");
 }
 function attachHover(config,chart){
@@ -433,8 +433,8 @@ function drawOne(config,chart){
 function renderCandleTable(id,candles,kind){
  if(!candles||!candles.length){$(id).innerHTML='<div class="empty">No one-minute rows</div>';return;}
  const columns=kind==="spot"
-  ?[["time","Time"],["open","Open"],["high","High"],["low","Low"],["close","Close"],["volume","Volume"],["ema5","EMA 5"],["ema20","EMA 20"],["vwap","VWAP"],["rsi","RSI 1m"],["rsi5m","RSI 5m"]]
-  :[["time","Time"],["open","Open"],["high","High"],["low","Low"],["close","Close"],["volume","Volume"],["oi","OI"],["ema9","EMA 9"],["rsi","RSI"],["opposite_rsi","Opp RSI"],["relative_volume","Rel Vol"],["stop_price","Stop"]];
+  ?[["time","Time"],["open","Open"],["high","High"],["low","Low"],["close","Close"],["volume","Volume"],["rsi","RSI 1m"],["rsi5m","RSI 5m"]]
+  :[["time","Time"],["open","Open"],["high","High"],["low","Low"],["close","Close"],["volume","Volume"],["oi","OI"],["previous_rsi","Previous RSI"],["rsi","RSI"],["opposite_rsi","Opp RSI"],["stop_price","Stop"]];
  const header="<thead><tr>"+columns.map(c=>"<th>"+c[1]+"</th>").join("")+"</tr></thead>";
  const body="<tbody>"+candles.map(c=>"<tr>"+columns.map(([key])=>"<td>"+escapeHtml(key==="time"?c[key]:number(c[key],key==="volume"||key==="oi"?0:2))+"</td>").join("")+"</tr>").join("")+"</tbody>";
  $(id).innerHTML="<table>"+header+body+"</table>";
@@ -455,14 +455,10 @@ function renderChecks(side,chart){
 }
 function renderRules(rules){
  const names={
-  rsi_period:"RSI period",option_rsi_entry_cross:"Option RSI entry cross",
-  option_ema_period:"Option EMA",minimum_option_premium:"Minimum premium",
-  relative_volume_period:"Relative-volume average",minimum_relative_volume:"Relative-volume floor",
-  breakout_lookback:"NIFTY breakout bars",nifty_ema_fast:"NIFTY fast EMA",nifty_ema_slow:"NIFTY slow EMA",
-  minimum_5m_adx:"Minimum 5m ADX",minimum_ema_spread_pct:"Minimum EMA spread",
-  atr_expansion_ratio:"ATR expansion",opposite_option_rsi_veto:"Opposite RSI veto",
-  initial_stop_loss_pct:"Initial stop",breakeven_at_option_rsi:"Move stop to cost at RSI",
-  full_exit_at_option_rsi:"Full exit at RSI",session_start:"Session starts",last_entry_time:"Last entry time"
+  rsi_period:"RSI period",entry_rsi:"Entry RSI cross",opposite_rsi_max:"Maximum opposite-side RSI",
+  breakeven_rsi:"Move stop to entry at RSI",exit_rsi:"Full exit at RSI",
+  initial_stop_loss_pct:"Initial protective stop",entry_fill:"Entry execution",
+  position_management:"Position management"
  };
  const items=Object.entries(names);
  $("ruleGrid").innerHTML=items.map(([key,label])=>{
