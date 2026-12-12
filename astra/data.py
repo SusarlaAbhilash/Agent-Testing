@@ -157,19 +157,10 @@ class DataCatalog:
         return output
 
     def spot_candles(self, trade_date: str):
+        """Return actual NIFTY spot OHLCV candles only; no VWAP or other indicator overlays."""
         frame = self.spot[self.spot["trade_date"] == trade_date].copy()
-        future = self.futures[self.futures["trade_date"] == trade_date][["timestamp", "close", "volume", "vwap_session"]].copy()
-        if not future.empty:
-            future = future.rename(columns={"close": "future_close", "volume": "future_volume", "vwap_session": "future_vwap"})
-            frame = frame.merge(future, on="timestamp", how="left")
-            basis = pd.to_numeric(frame["close"], errors="coerce") - pd.to_numeric(frame["future_close"], errors="coerce")
-            frame["vwap_proxy"] = pd.to_numeric(frame["future_vwap"], errors="coerce") + basis
-            frame.loc[pd.to_numeric(frame["future_volume"], errors="coerce").fillna(0) <= 0, "vwap_proxy"] = float("nan")
-            frame["vwap_proxy"] = frame["vwap_proxy"].ffill()
-        else:
-            frame["vwap_proxy"] = float("nan")
         frame["timestamp"] = frame["timestamp"].dt.tz_convert("Asia/Kolkata").astype(str)
-        out = frame[["timestamp", "open", "high", "low", "close", "volume", "vwap_proxy"]].copy()
+        out = frame[["timestamp", "open", "high", "low", "close", "volume"]].copy()
         return out.astype(object).where(pd.notna(out), None).to_dict("records")
 
     def option_candles(self, trade_date: str, instrument_key: str):
