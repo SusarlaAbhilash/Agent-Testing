@@ -69,12 +69,13 @@ def test_manual_testing_session_returns_three_aligned_one_minute_charts():
     assert len(result["pe"]["candles"]) == 130
     assert result["spot"]["candles"][-1]["rsi"] is not None
     assert result["spot"]["candles"][-1]["rsi5m"] is not None
-    assert result["ce"]["candles"][-1]["ema9"] is not None
-    assert "relative_volume" in result["ce"]["candles"][-1]
+    assert result["ce"]["candles"][-1]["rsi"] is not None
+    assert "ema9" not in result["ce"]["candles"][-1]
+    assert "relative_volume" not in result["ce"]["candles"][-1]
     assert "opposite_rsi" in result["pe"]["candles"][-1]
-    assert result["rules"]["full_exit_at_option_rsi"] == 60.0
-    assert result["rules"]["breakeven_at_option_rsi"] == 50.0
-    assert result["vwap_source"] == "NIFTY spot session VWAP"
+    assert result["rules"]["exit_rsi"] == 60.0
+    assert result["rules"]["breakeven_rsi"] == 50.0
+    assert result["spot"]["entry_filter"] is False
 
 
 def test_manual_testing_requires_same_strike_and_expiry():
@@ -103,3 +104,23 @@ def test_manual_chart_trade_markers_show_entry_breakeven_stop_and_exit():
     assert trades[0]["exit_reason"] == "BREAKEVEN STOP"
     assert stop_line[1] == 80.0
     assert stop_line[2] == 100.0
+
+
+
+def test_manual_testing_entry_requires_rsi_cross_green_candle_and_opposite_rsi_at_most_60():
+    times = pd.date_range("2026-11-25 09:15", periods=18, freq="min", tz="Asia/Kolkata")
+    selected = _candles(times, [150.0] * 18)
+    selected["open"] = 150.0
+    selected.loc[17, "open"] = 149.0
+    selected["rsi"] = [25.0] * 16 + [30.0, 31.0]
+    opposite = _candles(times, [160.0] * 18)
+    opposite["rsi"] = [55.0] * 17 + [60.0]
+    from astra.manual_testing import _build_option_chart
+
+    chart = _build_option_chart(selected, opposite, "CE")
+    assert chart["candles"][-1]["entry_signal"] is True
+
+    opposite["rsi"] = [55.0] * 17 + [60.01]
+    vetoed = _build_option_chart(selected, opposite, "CE")
+    assert vetoed["candles"][-1]["opposite_rsi_allowed"] is False
+    assert vetoed["candles"][-1]["entry_signal"] is False
