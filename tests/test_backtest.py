@@ -123,12 +123,12 @@ def test_initial_protective_stop_remains_until_rsi_50():
     assert trade["gross_pnl"] < 0
 
 
-def test_rsi_60_requires_cross_from_below_not_just_being_above_60():
+def test_rsi_already_above_60_on_entry_does_not_exit_again_without_a_new_cross():
     data = make_trade_frame([
-        {"buy_signal": True, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 35,
+        {"buy_signal": True, "option_open": 100, "option_close": 100, "option_high": 101, "option_low": 99, "option_rsi": 61,
          "opposite_option_rsi": 55},
-        {"buy_signal": False, "option_open": 100, "option_close": 105, "option_high": 107, "option_low": 99, "option_rsi": 62},
-        {"buy_signal": False, "option_open": 105, "option_close": 106, "option_high": 108, "option_low": 104, "option_rsi": 65},
+        {"buy_signal": False, "option_open": 100, "option_close": 105, "option_high": 107, "option_low": 102, "option_rsi": 65},
+        {"buy_signal": False, "option_open": 105, "option_close": 106, "option_high": 108, "option_low": 103, "option_rsi": 67},
     ])
     trade = simulate_trade(data, lots=1, lot_size=65)
     assert trade is not None
