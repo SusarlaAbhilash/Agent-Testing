@@ -10,6 +10,7 @@ from .strategy import analyze_latest
 from . import config
 from .indicators import add_option_indicators
 from .backtest import run_date_range_backtest
+from .research import run_walk_forward
 
 app = FastAPI(title="ASTRA NIFTY Options Research", version="0.1.0",
               description="Historical NIFTY options analysis and paper backtesting. No live order routing.")
@@ -153,10 +154,36 @@ def range_backtest(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+
+@app.get("/api/research/walk-forward")
+def walk_forward_research(
+    start_date: date = Query(...), end_date: date = Query(...),
+    option_type: Literal["CE", "PE"] = Query(...),
+    train_months: int = Query(3, ge=1, le=12),
+    test_months: int = Query(1, ge=1, le=6),
+    step_months: int = Query(1, ge=1, le=6),
+    strike_offset: int = Query(0, ge=-10, le=10),
+    lots: int = Query(2, ge=1, le=10),
+    minimum_training_trades: int = Query(5, ge=1, le=100),
+    slippage_points_per_side: float = Query(0, ge=0, le=100),
+    charges_per_lot_round_trip: float = Query(0, ge=0, le=100000),
+):
+    _require_option_index()
+    try:
+        return run_walk_forward(
+            catalog, start_date=start_date, end_date=end_date, option_type=option_type,
+            train_months=train_months, test_months=test_months, step_months=step_months,
+            strike_offset=strike_offset, lots=lots, minimum_training_trades=minimum_training_trades,
+            slippage_points_per_side=slippage_points_per_side,
+            charges_per_lot_round_trip=charges_per_lot_round_trip,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 @app.get("/api/capabilities")
 def capabilities():
     return {"implemented": ["NIFTY spot 1m", "NIFTY option 1m OHLCV/OI", "date-aware actual contract selector",
         "EMA/VWAP/RSI/ADX", "1m and completed 5m confirmation", "20-candle breakout filter", "sideways no-trade filter",
-        "single-contract paper replay", "date-range ATM/expiry-aware paper backtest", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit"],
+        "single-contract paper replay", "date-range ATM/expiry-aware paper backtest", "historical OI/volume option-chain snapshot", "MFE/MAE and trade journal output", "dataset integrity audit", "rolling out-of-sample walk-forward parameter validation"],
         "not_available_in_source_data": ["historical option bid/ask", "historical implied volatility", "historical Greeks"],
         "not_enabled": ["live orders", "broker credentials", "automated execution", "production-grade strategy learning"]}

@@ -57,8 +57,13 @@ Minute OHLC cannot reveal intrabar event ordering; if a stop and target are both
 - `GET /api/backtest/contract?trade_date=...&instrument_key=...&side=CE|PE`
 - `GET /api/backtest/range?start_date=...&end_date=...&option_type=CE|PE&strike_offset=0`
 - `GET /api/chain/snapshot?trade_date=...&timestamp=...`
+- `GET /api/research/walk-forward?start_date=...&end_date=...&option_type=CE|PE&train_months=3&test_months=1`
 - TradingView scripts: `pine/ASTRA_NIFTY_Option_Tester_v6.pine` (1m) and `pine/ASTRA_NIFTY_Option_Tester_5m_v6.pine` (5m)
 - `GET /api/capabilities`
+
+## Rolling walk-forward research
+
+`GET /api/research/walk-forward` performs rolling training/test folds. By default, it uses three calendar months of training to choose among a small, fixed set of stop/target/trailing configurations, then tests the selected configuration on the following month. It requires a minimum number of training trades and positive training evidence; otherwise that test fold is explicitly marked `NO_TRADE`. The out-of-sample folds are reported separately from training results. This is controlled parameter selection, not an autonomous AI that learns unbounded rules, and must not be treated as a profitability guarantee.
 
 ## TradingView Pine Script tester
 
